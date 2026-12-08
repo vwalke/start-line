@@ -104,6 +104,7 @@ describe('boat-log copy', () => {
 
   it("uploader line names a domain only", () => {
     expect(uploaderLine({ mine: false, by: 'gmail.com' })).toBe('uploaded by a gmail.com sailor');
+    expect(uploaderLine({ mine: false, by: 'annapolisyc.org' })).toBe('uploaded by an annapolisyc.org sailor');
   });
 
   it('review: Eastern start times, estimated end, skipped with a switch, the new place, sail and class, and the sharing line', () => {

@@ -57,7 +57,8 @@ ${o.next ? `<p class="logs-more"><button type="button" class="logs-btn-quiet" da
 ${footHtml()}`;
 }
 
-export const uploaderLine = (b: { mine: boolean; by: string }): string => (b.mine ? 'uploaded by you' : b.by ? `uploaded by a ${b.by} sailor` : 'uploaded by a Recall sailor');
+export const uploaderLine = (b: { mine: boolean; by: string }): string =>
+  b.mine ? 'uploaded by you' : b.by ? `uploaded by ${/^[aeiou]/i.test(b.by) ? 'an' : 'a'} ${b.by} sailor` : 'uploaded by a Recall sailor';
 
 /** "1:55 PM start · 3 boats" */
 export const raceLine = (r: { label: string; boats: unknown[] }): string => `${r.label} · ${plural(r.boats.length, 'boat')}`;
@@ -167,15 +168,15 @@ export function reviewHtml(m: ReviewModel): string {
   return `${crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }, { text: 'Upload' }])}
 <form class="card logs-card logs-review" data-logs="review" novalidate>
   <h2>Check your log</h2>
-  <p class="logs-muted">${esc(m.fileName)} · ${plural(found.length, 'start')} found${skipped.length ? `, ${skipped.length} skipped` : ''}</p>
+  <p class="logs-muted">${esc(m.fileName)} · ${plural(m.races.length, 'start')} found${skipped.length ? `, ${skipped.length} skipped` : ''}</p>
   ${found.length ? `<ul class="logs-rvs">${found.map(reviewRaceHtml).join('')}</ul>` : ''}
   ${skipped.length ? `<ul class="logs-rvs">${skipped.map(reviewRaceHtml).join('')}</ul>` : ''}
   ${m.over ? `<p class="logs-muted">This file has ${plural(m.over, 'more start')} after these; Recall takes the first 12.</p>` : ''}
   <div class="logs-fields">
-    <label class="logs-field">Sail number
+    <label class="logs-field"><span>Sail number</span>
       <input type="text" name="sail" value="${esc(m.sail)}" placeholder="USA 833" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"${m.sailError ? ' aria-invalid="true" aria-describedby="logs-sail-err"' : ''} />
     </label>
-    <label class="logs-field">Class <span class="logs-opt">(optional)</span>
+    <label class="logs-field"><span>Class <span class="logs-opt">(optional)</span></span>
       <select name="boatClass"><option value="">Not set</option>${options}</select>
     </label>
   </div>
