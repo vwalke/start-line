@@ -1493,6 +1493,166 @@ with them:
   R8 needs the race-recovery work: pass its window as `extra` to
   `raceWindowsFromDoc`.
 
+## Boat logs (uploads without the feed)
+
+Phase 1. A signed-in sailor uploads their own Vakaros log (`.vkx`) for a day
+that has no RaceSense feed. Recall sorts the logs it gets into **days**
+(an Eastern date and a place), and each day into **starts** (races), using
+each boat's own start timer. Other signed-in sailors then see who else
+logged that start and can replay the tracks together. Nothing is checked
+against a feed (there isn't one), so the trust rules below take its place.
+Renaming, merging and splitting days and starts, start lines from pings and
+feed linking come in later phases (their columns exist and stay NULL).
+
+**Pages** (`src/ui/logs/*.ts`, routed by `src/landing/route.ts` `routeOf`
+and the inline script in `index.html`): a small **Boat logs** link next to
+the regatta picker (shown only when the paywall, and so sign-in, is on) opens
+
+| Path | |
+| --- | --- |
+| `/regattas/logs` | the days, newest first ("Annapolis, MD · Sun Dec 6 · 3 starts · 5 boats"), a place search and **Upload a boat log** |
+| `/regattas/logs/upload` | the upload flow |
+| `/regattas/logs/<dayId>` | that day's starts ("1:55 PM start · 4 boats", the class if any), each boat by sail number and class, "uploaded by a gmail.com sailor" (or "uploaded by you", with **remove**) |
+| `/regattas/logs/<dayId>/<raceId>` | the replay: every boat's track on an SVG plot (sinusoidal equal-area projection, north up, sail-number labels, the app's boat colors) and a scrubber from 5 min before the gun to the end, with each boat's position, SOG and heading at that moment |
+
+Signed out, every page is one card ("Boat logs are for signed-in sailors")
+with the usual sign-in button, and nothing is fetched. All times are US
+Eastern, labeled EST/EDT where a reader could be elsewhere. Every page ends
+with "Place names © OpenStreetMap contributors". There is no Coach, no
+ranking and no start-line verdict, and nothing anywhere says or marks that a
+boat was early or over. Holes in a log aren't drawn or mentioned.
+
+**Upload flow**, in the existing worker (`src/vkxWorker.ts`, messages
+`detect` → `detected` and `packLogs` → `packedLogs`):
+
+1. **Pick** a `.vkx`. It's parsed in the worker (`src/data/vkx/parse.ts`).
+2. **Find the starts** (`src/data/logs/detect.ts`):
+   - A start is each `RACE_START` timer event (type 3); the gun is its GPS
+     time. A second gun within 30 min of the last with no `RACE_END`
+     (type 4) between them is a restart: the later gun wins.
+   - The end is the first `RACE_END` after the gun and before the next one,
+     else gun + 2 h or 5 min before the next gun, whichever is sooner
+     ("estimated end"). It's always clipped to the log's last fix.
+   - A start with under 10 min of fixes after the gun, or under 1 km sailed
+     in its window, is listed as skipped, with an **Include anyway** switch.
+   - At most 12 starts per file. The boat's position at the gun is its fix
+     interpolated at the gun.
+   - A file with no start timer at all says so ("This log has no start
+     timer … Recall can't sort it into races yet"), and nothing uploads.
+3. **Review**: each start (Eastern time, "estimated end" where so), the day
+   and place it joins from `POST /api/logs/resolve` (or "a new place, named
+   after upload"), the sail number (required), the class (optional, from
+   `src/data/classes.ts`) and the line "Shared with signed-in Recall users.
+   Shown with your email domain only."
+4. **Upload**: one payload per start, with progress per start, then a done
+   card linking to the day.
+
+Only each start's window leaves the phone, as the existing compact "RVKX"
+payload (`src/data/logs/payload.ts`): 5 min before the gun to 2 min after
+the end, at full rate. The dock and harbor time never does, and the raw file
+is kept nowhere. Its header is the `kind: 'log'` variant: placeholder feed
+ids (event `boatlog`, division `log`, race = the gun as `YYYYMMDDHHMM` UTC,
+device sn 0), no `name`, plus `boatClass`, `endMs` and `estimatedEnd`.
+`decodePayload` still reads the `/api/vkx` payloads as before.
+
+**Server** (`functions/_logs.ts`, `functions/api/logs/*`; static routes, so
+they win over `functions/api/[[path]].ts`). The server decides day, place and
+start; the browser only suggests. Errors are JSON
+`{ ok:false, code, error }` with `cache-control: no-store`; writes refuse
+other origins as the auth routes do.
+
+| Route | |
+| --- | --- |
+| `POST /api/logs/resolve` `{races:[{gunMs,lat,lon}]}` | for each, the day (id, name) and start (id, label, boats) it would join, or null for new. Never geocodes. |
+| `POST /api/logs/upload` | body = one gzipped payload, `application/octet-stream` (415 otherwise), ≤ 2 MB (413), 12 MB unpacked. Sail and class ride in the header. Returns `dayId`, `raceId`, `fileId`. |
+| `GET /api/logs/days[?q&before]` | days newest first, 30 a page: name, date, starts, boats. `q` matches the place, `before=YYYY-MM-DD` pages back (`next`). |
+| `GET /api/logs/day/<id>` | the day, its starts by gun, each start's boats (sail, class, uploader domain, `mine`, `second`, rate, span, estimated end, data URL) |
+| `GET /api/logs/data?race&file&h` | the payload. `h` is its SHA-256, so the URL is content-addressed; a stale `h` is 404. `cache-control: private, max-age=86400`, `Vary: Cookie`, never the edge cache. |
+| `DELETE /api/logs/file/<id>` | the owner removes the log (403 for anyone else) |
+
+**Days, places and starts** (`src/data/logs/{time,geo,group,venues}.ts`,
+`functions/_geocode.ts`):
+
+- The day is the America/New_York date of the gun (via `Intl`, so DST and a
+  late-evening gun that's already tomorrow in UTC come out right).
+- A start joins the day on that date whose center is within 25 km of its gun
+  position (nearest wins); otherwise a new day is made, centered on the gun
+  position rounded to 0.01°.
+- A boat joins the start whose gun is within 30 s of its own **and** whose
+  position is within 2 km (nearest gun wins); otherwise it's a new start.
+  The start's gun and position are the medians of its boats', recomputed on
+  every join and removal. An emptied start is deleted, and so is an emptied
+  day.
+- A new day's place is named once, when it's made: (1) the nearest seed
+  venue within 15 km (`src/data/logs/venues.ts`: Annapolis, MD, Cascais, PT,
+  and the other fixture venues, as RaceSense writes them); (2) else
+  OpenStreetMap Nominatim's reverse geocode (`zoom=10`, English): city, town
+  or village plus the US state abbreviation, or the country outside the US;
+  (3) else "Near 38.97° N, 76.48° W".
+- **Nominatim's usage policy:** server-side only (never from the browser,
+  never on resolve or list), an identifying User-Agent (Recall's UA plus a
+  contact URL), at most one request a second per isolate (a call within 1 s
+  of the last one skips Nominatim and uses the fallback rather than wait),
+  a 3 s timeout, and results cached per 0.01° cell (edge cache for 30 days,
+  plus a per-isolate map). The attribution line is on every boat-log page.
+
+**Trust without the feed:**
+
+- Sign-in is required to upload **and** to see anything: signed out is 401
+  `{ ok:false, code:'signin' }`. A pass isn't needed (it's free). With no
+  `AUTH_DB`, 503; with no `VKX_BUCKET`, upload, data and delete are 503.
+- Other sailors see an uploader by their email's domain only, worked out at
+  read time from `users.email`. No email or user id is ever returned for
+  anyone else's log; your own are `mine: true`.
+- The sail number is typed by the uploader and tidied one way
+  (`src/data/logs/boat.ts`: trimmed, upper-cased, "usa833" → "USA 833").
+  No boat names, owners or crew are asked for or stored. Two sailors logging
+  the same sail in one start both show; the later one is labeled "second
+  log".
+- Plausibility (`logPayloadProblems`, `src/data/vkx/validate.ts`), each a 422
+  with a short reason: times strictly increasing, positions in range and not
+  0,0, SOG ≤ 25 m/s and at most 0.1% of steps faster, rate ≤ 20 Hz, span
+  1 min–5 h, gun inside the window, not in the future (10 min slack), header
+  agrees with the body, sail number valid, class on the list.
+- One source file (its SHA-256) belongs to one sailor: another sailor
+  sending it is 409 "already uploaded". The same sailor sending it again
+  replaces that start's entry (no doubles); all its starts share one
+  `log_files` row.
+- Replace: one log per sailor per sail per start. A newer upload replaces
+  the older entry and its R2 object.
+- Delete: the owner's log goes with every entry and R2 object, then emptied
+  starts and days. Foreign keys and `ON DELETE CASCADE` aren't relied on.
+- Limits: 30 start uploads per sailor per Eastern day (`auth_rate_limits`,
+  key `logs:<userId>:<YYYY-MM-DD>`) → 429; 12 starts per file → 422.
+- What this doesn't prove: that a log is real. A signed-in sailor could build
+  a plausible fake. Uploads are tied to a sign-in, visible by domain and
+  removable, and feed checks (`verified`) come when Vakaros access returns.
+
+**Storage:** D1 (`AUTH_DB`), `migrations/0006_boat_logs.sql`, additive only:
+
+| Table | Holds |
+| --- | --- |
+| `log_days` | a date and place: Eastern `day`, center, geocoded `place`, `title` (phase 3) |
+| `log_files` | one uploaded `.vkx`: day, uploader, sail, class, source SHA-256 (unique), status |
+| `log_races` | a start: day, median gun and position, class label, later `label`, `line_json`, `feed_*` |
+| `log_entries` | one boat in one start: its gun, R2 key, payload SHA-256, bytes, rate, span, `flags` (JSON: `gunLat`, `gunLon`, `estimatedEnd`), `verified` |
+
+Payloads go to the same `VKX_BUCKET` under a new prefix,
+`u1/<dayId>/<raceId>/<fileId>.bin`; the `v1/` layout and `/api/vkx` are
+untouched. Queries stay single-table (two round trips, no JOINs), so
+`tests/d1mem.ts` runs them.
+
+**Locally:** `npm run dev:vkx` also serves `/api/logs/*` and `/api/auth/*`
+with the real handlers over in-memory D1 (every migration) and R2, with
+sign-in on and sign-in emails printed to the console. Dev-only flags (see
+[Local development](#local-development)): `--dev-user=<email>`,
+`--geocode=fixture`, `--seed-logs`.
+
+**Deploying:** apply migration 0006 to Preview's D1, then production's
+(`recall-auth`), **before** the code that reads it; see
+[Cloudflare Pages setup](#cloudflare-pages-setup). No new bindings or
+variables.
+
 ## Ask Coach (optional)
 
 A chat panel at the top of the Coach tab (under the boat's heading, above
@@ -2594,6 +2754,9 @@ usual plus the real `/api/vkx/*` handlers over an in-memory R2 bucket
 | `--no-bucket` | shows the "uploads unavailable" state |
 | `--feed=fixture` | checks uploads against the committed feed fixture instead of teleapi (USA 833, Fri Sep 11 2026 only) |
 | `--fake-finish="USA 833@2026-09-11T13:32:30Z"` | **dev only:** patches the regatta document so J/70 Worlds R7 (no finishes in RaceSense) is listed, for screenshots. Clear localhost's site data afterwards: the patched document sits in Cache Storage. |
+| `--dev-user=<email>` | **dev only:** signs that user in on localhost page loads (a real session row and cookie in the in-memory D1), for the boat-log pages |
+| `--geocode=fixture` | **dev only:** names new boat-log days from the seed venues, else the fallback; never calls Nominatim |
+| `--seed-logs` | **dev only:** seeds a synthetic demo day (`tests/logsSeed.ts`): last Sunday off Annapolis, three J/70 starts with 3–5 boats (USA 833, USA 101 …), built from `tests/fixtures/vkx/ro-trim.vkx` shifted in place and time |
 
 `npm run dev` alone has no upload routes, so the button shows "uploads
 unavailable". It has no paywall routes either: `/api/auth/me` doesn't answer
@@ -2684,6 +2847,24 @@ position columns, except the J/105 ones.
 
 7. **Usage tracking (optional): an Analytics Engine dataset, bound as `RECALL_EVENTS`.** Until it is
    bound, `/api/track` stores nothing. Steps in [Usage tracking](#usage-tracking).
+8. **Boat logs: apply `migrations/0006_boat_logs.sql` to Preview's D1, then
+   production's (`recall-auth`), before deploying the code that reads it.**
+   It is additive (four new tables; nothing existing changes). The owner
+   runs it himself:
+
+   ```sh
+   # DO NOT RUN WITHOUT THE OWNER'S OK
+   npx wrangler d1 list                                          # find the D1 database Preview's AUTH_DB is bound to
+   npx wrangler d1 migrations apply <preview-database> --remote  # Preview first; check it
+   npx wrangler d1 migrations apply recall-auth --remote         # then production
+   ```
+
+   (If Preview's `AUTH_DB` is bound to `recall-auth` too, the second command
+   alone covers both.) **No new bindings or variables:** boat logs use the
+   existing `AUTH_DB` (D1) and `VKX_BUCKET` (R2, new `u1/` prefix). The
+   **Boat logs** link shows only while `PAYWALL_ENABLED` is on, since the
+   pages need sign-in.
+   See [Boat logs](#boat-logs-uploads-without-the-feed).
 
 To test the function locally: `npx wrangler pages dev dist` after a build;
 `npx wrangler pages dev dist --r2=VKX_BUCKET` adds a local (simulated,
@@ -2691,6 +2872,13 @@ offline) R2 bucket for the upload routes (not run here: wrangler is
 intentionally not a dependency; `npm run dev:vkx` covers the same round trip).
 
 ## Known gaps (v1)
+
+- Boat logs (phase 1) sort only logs with a Vakaros start timer; a log with
+  no `RACE_START` can't be uploaded yet (setting the gun by hand comes
+  later). Days and starts can't be renamed, merged or split, start lines
+  aren't drawn, and nothing is checked against a feed, so a log is trusted as
+  far as its uploader's sign-in. Place names are set once, when a day is
+  made.
 
 - Boat-log uploads attach to races the regatta document has. A race RaceSense
   doesn't list (e.g. J/70 Worlds Fri R8) waits for race recovery, and a race
