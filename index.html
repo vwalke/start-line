@@ -42,7 +42,8 @@
         new URLSearchParams(l.search).forEach(function (v, k) {
           if (!/^(utm_[a-z_]+|fbclid|gclid|msclkid|mc_cid|mc_eid)$/i.test(k)) app = true;
         });
-        document.documentElement.setAttribute('data-route', app ? 'app' : 'landing');
+        var logs = /^\/regattas\/logs(\/|$)/.test(l.pathname);
+        document.documentElement.setAttribute('data-route', logs ? 'logs' : app ? 'app' : 'landing');
       })(location);
     </script>
     <!-- If the built app's script fails to load, or hasn't started (src/boot.ts) 8 s in, load it once more under a new URL
@@ -224,6 +225,8 @@
         </div>
         <label class="event">Event <select id="event" disabled><option>Loading…</option></select></label>
         <label class="race">Race <select id="race" disabled><option>—</option></select></label>
+        <!-- Shown by ui/app.ts only when sign-in is on: boat logs need an account (src/ui/logs/). -->
+        <a id="logs-link" class="logs-link" href="/regattas/logs" hidden>Boat logs</a>
       </div>
       <div id="notice" class="notice" role="status" hidden></div>
       <div id="status" class="status" aria-live="polite">Loading…</div>
@@ -376,6 +379,8 @@
         Not affiliated with Vakaros. A <a href="https://walkeforward.com">Walke Forward</a> project. <a href="/">About Recall</a>
       </footer>
     </div>
+    <!-- Boat logs (`/regattas/logs`: src/ui/logs/page.ts), uploads without the RaceSense feed. Filled in by script. -->
+    <main id="logs" class="logs" aria-label="Boat logs" hidden></main>
     <!-- Full screen for a chart (ui/fullscreen.ts): the card's chart and controls move in here while it's open. -->
     <div id="fs" class="fs" role="dialog" aria-modal="true" aria-label="Full screen chart" hidden>
       <div class="fs-bar">

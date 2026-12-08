@@ -8,6 +8,8 @@
  *   /regattas/start    a race, on the Start tab (also /regattas/race, /regattas/coach)
  *   /regattas/report   a race's report
  *
+ * `/regattas/logs` and below are the boat-log pages, a page of their own (src/ui/logs/paths.ts), not views of the app.
+ *
  * The path is only ever written, never read: an older link (`/?event=…#coach`) opens the same view and is
  * rewritten to its path in place. Cloudflare Pages serves index.html for these paths (no 404.html), and
  * landing/route.ts sends any path but `/` to the app.

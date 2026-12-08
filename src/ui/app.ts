@@ -380,6 +380,11 @@ export function startApp(): void {
   const notify = (id: string): void => void handleNotify(id, paywall.me(), { signIn: notifySignIn, alerts });
   const authOf = (me: ReturnType<typeof paywall.me>): 'yes' | 'no' | 'unknown' => (me.paywall ? (me.user ? 'yes' : 'no') : 'unknown');
   void paywall.ready.then((me) => setTrackAuth(authOf(me)));
+  // Boat logs need an account: their link shows only where sign-in is on.
+  void paywall.ready.then((me) => {
+    const link = document.getElementById('logs-link');
+    if (link) link.hidden = !me.paywall;
+  });
   const freeMemo = new WeakMap<RegattaResponse, FreeRaces>();
   /** Race 1 of each division, from the regatta as fetched (rebuilt races are never free). */
   const freeOf = (r: RegattaResponse): FreeRaces => {
