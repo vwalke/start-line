@@ -348,7 +348,8 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
         .bind(file.id, day.id, user.id, sail, boatClass, h.srcSha256, now)
         .run();
     } else {
-      await db.prepare('UPDATE log_files SET day_id = ?, sail = ?, boat_class = ?, uploaded_at = ? WHERE id = ?').bind(day.id, sail, boatClass, now, file.id).run();
+      // uploaded_at stays the first upload's: it orders a boat's logs ("second log").
+      await db.prepare('UPDATE log_files SET day_id = ?, sail = ?, boat_class = ? WHERE id = ?').bind(day.id, sail, boatClass, file.id).run();
     }
 
     // One log per sailor per boat per race: their older log of this boat here gives way to this one.

@@ -7,7 +7,7 @@ import { BUY_PARAM } from '../src/data/paywall';
 import { heroFromFixture, type HeroFixture } from '../src/landing/heroFixture';
 import { positionAt, simplify } from '../src/landing/hero';
 import { LAST_VIEW_KEY as LANDING_KEY, continueLink, startLanding } from '../src/landing/landing';
-import { APP_HASHES, REGATTAS_PATH, appPath, routeOf } from '../src/landing/route';
+import { APP_HASHES, LOGS_PATH, REGATTAS_PATH, appPath, routeOf } from '../src/landing/route';
 import { BOAT_PARAM, GROUP_PARAM, VIEW_PARAM } from '../src/ui/coach';
 import { LAST_VIEW_KEY, parseLastView, resolveStart, serializeLastView, type LastView } from '../src/ui/lastView';
 import { VS_PARAM, WIN_PARAM } from '../src/ui/mapLink';
@@ -98,6 +98,12 @@ describe('routeOf: the landing page or the app', () => {
     expect(routeOf('/some/old/path', '', '')).toBe('app');
   });
 
+  it('/regattas/logs and the paths under it are the boat-log pages, whatever the query', () => {
+    expect(routeOf(LOGS_PATH, '', '')).toBe('logs');
+    expect(routeOf(`${LOGS_PATH}/AbCdEfGhIj/KlMnOpQrSt`, '?event=abcd', '#coach')).toBe('logs');
+    expect(routeOf('/regattas/logsx', '', '')).toBe('app');
+  });
+
   it('every parameter the app reads opens the app at /, as does any other non-tracking parameter', () => {
     for (const k of APP_PARAMS) expect(routeOf('/', `?${k}=1`, ''), k).toBe('app');
     expect(routeOf('/', '?utm_source=x&event=abcd', '')).toBe('app');
@@ -148,6 +154,13 @@ describe("index.html's inline route script", () => {
       '/#pricing',
       '/regattas',
       '/regattas?event=abcd',
+      '/regattas/logs',
+      '/regattas/logs/',
+      '/regattas/logs/upload',
+      '/regattas/logs/AbCdEfGhIj?q=x',
+      '/regattas/logs/AbCdEfGhIj/KlMnOpQrSt',
+      '/regattas/logsx',
+      '/regattas/start?event=abcd&div=J70&race=1#coach',
       '/elsewhere',
       '/?somethingnew=1',
       ...APP_PARAMS.map((k) => `/?${k}=1`),
@@ -179,8 +192,12 @@ describe('appPath: the app never rewrites its URL to the landing page', () => {
 });
 
 describe('the landing page (index.html #landing)', () => {
-  it('is one <main> on show: the digest stays hidden until a race loads', () => {
-    expect(html.match(/<main\b[^>]*>/g)).toEqual([expect.stringContaining('id="landing"'), expect.stringMatching(/id="digest"[^>]*\bhidden\b/)]);
+  it('is one <main> on show: the digest stays hidden until a race loads, the boat logs until their page starts', () => {
+    expect(html.match(/<main\b[^>]*>/g)).toEqual([
+      expect.stringContaining('id="landing"'),
+      expect.stringMatching(/id="digest"[^>]*\bhidden\b/),
+      expect.stringMatching(/id="logs"[^>]*\bhidden\b/),
+    ]);
   });
 
   it('leads with Browse regattas, to /regattas', () => {
