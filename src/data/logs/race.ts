@@ -14,6 +14,7 @@ import { bowAheadM, classDims } from '../classes';
 import type { Boat, BoatLog, LatLon, Line, RaceData } from '../types';
 import type { PayloadTrack } from '../vkx/compact';
 import { RACE_HZ, START_HZ, fullRateIn, mergeTrack, timerDeltaS } from '../vkx/merge';
+import { boatLabel } from './boat';
 import { metresBetween, median } from './geo';
 import { LOG_TZ } from './time';
 
@@ -31,7 +32,10 @@ export const MIN_RACE_MS = 5 * 60_000;
 export interface LogBoatInput {
   /** Stable id in this start (the upload's file id). */
   id: string;
+  /** '' when the uploader gave only the boat's name. */
   sail: string;
+  /** The boat's name, or null. */
+  name?: string | null;
   boatClass: string | null;
   track: PayloadTrack;
   /** A second log of the same sail in this start ("second log"). */
@@ -162,11 +166,13 @@ export function logRaceData(race: { gunMs: number; label: string; fleet: string 
       lineBoatM: null,
     };
     const dims = classDims(b.boatClass ?? boatClass);
+    // The boat's name only, never an owner's or crew's.
+    const label = boatLabel(b);
     return {
       id: b.id,
       sail: b.sail,
-      // A log carries no boat name: the sail number stands for it, as the feed's unnamed boats (owner and crew are never stored or shown).
-      name: b.second ? 'second log' : `#${b.sail}`,
+      name: b.second ? `${label} · second log` : label,
+      labeled: true,
       bowOffsetM: bowAheadM(null, dims),
       track: mergeTrack(null, tr, gun),
       finishMs: press,

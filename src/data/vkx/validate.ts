@@ -85,11 +85,16 @@ export const LOG_SN = 0;
 export const LOG_CLOCK_SLACK_MS = 10 * 60_000;
 /** A log payload's race id: its gun as YYYYMMDDHHMM (UTC). */
 export const logRaceId = (gunMs: number): string => new Date(gunMs).toISOString().slice(0, 16).replace(/\D/g, '');
+/** A boat log's boat name: letters, digits, spaces and the punctuation names use ("Rhumb Line", "Can't Touch This", "J-Hawk II"). */
+export const BOAT_NAME_MAX = 40;
+export const BOAT_NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} .,'’&!?#/+():-]{0,39}$/u;
+/** A boat name as typed, tidied: trimmed, runs of spaces made one. Case is kept. */
+export const normalizeBoatName = (raw: string): string => raw.trim().replace(/\s+/g, ' ');
 /** The class field: as the class list writes names ("J/70", "ILCA 6", "Melges 24"). */
 export const CLASS_NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} /.-]{0,31}$/u;
 
 /**
- * Problems with a boat-log payload (kind 'log', /api/logs): the placeholder ids, no boat name, a sail,
+ * Problems with a boat-log payload (kind 'log', /api/logs): the placeholder ids, a boat name, a sail number or both,
  * then the same sample checks as a feed-matched upload, except that nothing may be dated more than
  * LOG_CLOCK_SLACK_MS past `now` and the gun must lie inside the samples.
  */
@@ -98,8 +103,12 @@ export function logPayloadProblems(p: PayloadTrack, now = Date.now()): string[] 
   const out: string[] = [];
   if (h.kind !== 'log' || h.event !== LOG_EVENT || h.div !== LOG_DIV || h.sn !== LOG_SN) out.push('not a boat-log payload');
   if (!Number.isFinite(h.gunMs) || h.race !== logRaceId(h.gunMs)) out.push('bad race id');
-  if (h.name !== undefined) out.push('boat names are not stored');
-  if (typeof h.sail !== 'string' || !SAIL_RE.test(h.sail) || !/\d/.test(h.sail)) out.push('bad sail number');
+  // Tidied first, as the review form tidies it (data/logs/boat.ts checkBoat).
+  const name = typeof h.name === 'string' ? normalizeBoatName(h.name) : '';
+  if (h.name !== undefined && (typeof h.name !== 'string' || (name !== '' && !BOAT_NAME_RE.test(name)))) out.push('bad boat name');
+  // '' when the uploader gave only the boat's name.
+  if (typeof h.sail !== 'string' || (h.sail !== '' && (!SAIL_RE.test(h.sail) || !/\d/.test(h.sail)))) out.push('bad sail number');
+  else if (h.sail === '' && !name) out.push('no boat name or sail number');
   if (h.boatClass !== undefined && (typeof h.boatClass !== 'string' || !CLASS_NAME_RE.test(h.boatClass))) out.push('bad class');
   if (!(Number.isFinite(h.endMs) && h.endMs! >= h.gunMs && h.endMs! - h.gunMs <= MAX_SPAN_MS)) out.push('bad race end');
   if (h.estimatedEnd !== undefined && typeof h.estimatedEnd !== 'boolean') out.push('bad race end');

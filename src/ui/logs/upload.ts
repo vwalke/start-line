@@ -1,20 +1,22 @@
 /**
  * The boat-log upload flow at /regattas/logs/upload: pick a .vkx → the worker (src/vkxWorker.ts) parses it and finds
- * its starts by the start timer → review (what joins which day, sail number, class) → one upload per start → done.
+ * its starts by the start timer → review (what joins which day, boat name and/or sail number, class) → one upload per
+ * start → done.
  * The file never leaves the browser whole: only each start's compact payload does.
  */
 import type { VkxWorkerRequest, VkxWorkerResponse } from '../../vkxWorker';
 import type { Detection } from '../../data/logs/detect';
 import { LogsError, resolveRaces, uploadErrorText, uploadRace, type Uploaded } from '../../data/logs/api';
-import { knownClass, validSail } from '../../data/logs/boat';
+import { boatLabel, checkBoat, knownClass } from '../../data/logs/boat';
 import { doneHtml, noTimerHtml, pickHtml, progressHtml, readErrorText, reviewHtml, type RaceProgress, type ReviewModel } from './views';
+import { esc } from '../format';
 
 type Flow =
   | { kind: 'pick'; busy?: string; error?: string }
   | { kind: 'noTimer'; fileName: string }
   | { kind: 'review'; model: ReviewModel }
   | { kind: 'progress'; rows: RaceProgress[] }
-  | { kind: 'done'; sail: string; done: Uploaded[]; failed: RaceProgress[] };
+  | { kind: 'done'; boat: string; done: Uploaded[]; failed: RaceProgress[] };
 
 type Req = VkxWorkerRequest extends infer R ? (R extends unknown ? Omit<R, 'id'> : never) : never;
 
@@ -87,7 +89,7 @@ export function startUpload(root: HTMLElement): UploadFlow {
     if (!alive) return;
     if (detection.noTimer || !detection.races.length) return set({ kind: 'noTimer', fileName: file.name });
     const races = detection.races.map((r) => ({ gunMs: r.gunMs, endMs: r.endMs, estimatedEnd: r.estimatedEnd, skip: r.skip, include: false, resolved: null }));
-    const model: ReviewModel = { fileName: file.name, races, over: detection.over, sail: '', boatClass: '' };
+    const model: ReviewModel = { fileName: file.name, races, over: detection.over, name: '', sail: '', boatClass: '' };
     set({ kind: 'review', model });
     try {
       const got = await resolveRaces(detection.races.map((r) => ({ gunMs: r.gunMs, lat: r.lat, lon: r.lon })));
@@ -107,20 +109,22 @@ export function startUpload(root: HTMLElement): UploadFlow {
   function syncForm(m: ReviewModel): void {
     const form = root.querySelector<HTMLFormElement>('form[data-logs="review"]');
     if (!form) return;
+    m.name = (form.elements.namedItem('boatName') as HTMLInputElement | null)?.value ?? m.name;
     m.sail = (form.elements.namedItem('sail') as HTMLInputElement | null)?.value ?? m.sail;
     m.boatClass = (form.elements.namedItem('boatClass') as HTMLSelectElement | null)?.value ?? m.boatClass;
   }
 
   async function submit(m: ReviewModel): Promise<void> {
     syncForm(m);
-    const sail = validSail(m.sail);
-    if (!sail) {
-      m.sailError = "Type the boat's sail number, like USA 833.";
+    const boat = checkBoat(m.name, m.sail);
+    if ('field' in boat) {
+      m.boatError = boat;
       render();
-      root.querySelector<HTMLInputElement>('input[name="sail"]')?.focus();
+      root.querySelector<HTMLInputElement>(`input[name="${boat.field === 'sail' ? 'sail' : 'boatName'}"]`)?.focus();
       return;
     }
-    m.sailError = undefined;
+    const { name, sail } = boat;
+    m.boatError = undefined;
     m.error = undefined;
     const boatClass = knownClass(m.boatClass);
     const guns = m.races.filter((r) => !r.skip || r.include).map((r) => r.gunMs);
@@ -128,7 +132,7 @@ export function startUpload(root: HTMLElement): UploadFlow {
     set({ kind: 'progress', rows });
     let packed: { gunMs: number; bytes: ArrayBuffer }[];
     try {
-      const res = await call({ type: 'packLogs', guns, sail, boatClass });
+      const res = await call({ type: 'packLogs', guns, sail, name, boatClass });
       packed = res.type === 'packedLogs' ? res.payloads : [];
     } catch {
       m.error = "Couldn't get these races ready to send. Try again, or reload the page and pick the file again.";
@@ -155,9 +159,25 @@ export function startUpload(root: HTMLElement): UploadFlow {
       }
       render();
     }
-    set({ kind: 'done', sail, done, failed: rows.filter((r) => r.state === 'failed') });
+    set({ kind: 'done', boat: boatLabel({ sail, name }), done, failed: rows.filter((r) => r.state === 'failed') });
   }
 
+  /** Inline: once a problem shows, it updates as the fields are typed in, without redrawing the form. */
+  const onInput = (ev: Event): void => {
+    const t = ev.target as HTMLElement;
+    if (!(t instanceof HTMLInputElement) || t.dataset.logs !== 'boat' || flow.kind !== 'review' || !flow.model.boatError) return;
+    const m = flow.model;
+    syncForm(m);
+    const got = checkBoat(m.name, m.sail);
+    m.boatError = 'field' in got ? got : undefined;
+    for (const f of ['name', 'sail'] as const) {
+      const input = root.querySelector<HTMLInputElement>(`input[name="${f === 'sail' ? 'sail' : 'boatName'}"]`);
+      if (m.boatError && (m.boatError.field === f || m.boatError.field === 'both')) input?.setAttribute('aria-invalid', 'true');
+      else input?.removeAttribute('aria-invalid');
+    }
+    const err = root.querySelector<HTMLElement>('#logs-boat-err');
+    if (err) err.innerHTML = m.boatError ? `<p class="logs-error">${esc(m.boatError.message)}</p>` : '';
+  };
   const onChange = (ev: Event): void => {
     const t = ev.target as HTMLElement;
     if (t instanceof HTMLInputElement && t.dataset.logs === 'file' && t.files?.[0]) void pick(t.files[0]);
@@ -192,6 +212,7 @@ export function startUpload(root: HTMLElement): UploadFlow {
     if (file) void pick(file);
   };
   root.addEventListener('change', onChange);
+  root.addEventListener('input', onInput);
   root.addEventListener('click', onClick);
   root.addEventListener('submit', onSubmit);
   root.addEventListener('dragover', onDrag);
@@ -203,6 +224,7 @@ export function startUpload(root: HTMLElement): UploadFlow {
     destroy() {
       alive = false;
       root.removeEventListener('change', onChange);
+      root.removeEventListener('input', onInput);
       root.removeEventListener('click', onClick);
       root.removeEventListener('submit', onSubmit);
       root.removeEventListener('dragover', onDrag);

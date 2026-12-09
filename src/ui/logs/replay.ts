@@ -3,7 +3,8 @@
  * Vakaros logs. The logs become the app's race model (data/logs/race.ts: the line from their pings, each log a boat),
  * analysis/analyze.ts works out the wind, the legs, the start and the legs' figures as it does for a feed race, and
  * the full view's start chart, tables, speed-through-the-start chart and Race Viewer map draw them. Added here: the
- * telemetry chart (telemetry.ts) and each boat's readout at the scrubber's moment (raceView.ts).
+ * telemetry chart (telemetry.ts) and each boat's readout at the scrubber's moment (raceView.ts). Boats are labeled by
+ * name and sail number (boat.ts boatLabel, via race.ts).
  *
  * No places (a log has no results) and nothing that says a boat was early or over (a log has no race committee call).
  * Times are US Eastern.
@@ -215,7 +216,7 @@ ${footHtml()}`;
     const tr = rows
       .map((r) => {
         const b = byId.get(r.id)!;
-        return `<tr data-id="${esc(r.id)}" class="act-row${highlight === r.id ? ' sel' : ''}" tabindex="0"><td class="boat"><i class="sw" style="background:${boatColor(b, a!.boats.length)}"></i>${esc(r.sail)}</td>${start ? '' : `<td class="muted">${esc(r.leg)}</td>`}<td class="num">${f1(r.sogKn)}</td><td class="num">${f1(r.vmgKn)}</td><td class="num">${deg3(r.hdgDeg)}</td><td class="num muted">${signed(r.twaDeg)}</td>${imu ? `<td class="num">${heelText(r.heelDeg)}</td><td class="num muted">${r.trimDeg == null ? '—' : f0(r.trimDeg)}</td>` : ''}${start && lineShown() ? `<td class="num">${r.lineM == null ? '—' : f0(r.lineM)}</td>` : ''}</tr>`;
+        return `<tr data-id="${esc(r.id)}" class="act-row${highlight === r.id ? ' sel' : ''}" tabindex="0"><td class="boat"><i class="sw" style="background:${boatColor(b, a!.boats.length)}"></i>${esc(r.label)}</td>${start ? '' : `<td class="muted">${esc(r.leg)}</td>`}<td class="num">${f1(r.sogKn)}</td><td class="num">${f1(r.vmgKn)}</td><td class="num">${deg3(r.hdgDeg)}</td><td class="num muted">${signed(r.twaDeg)}</td>${imu ? `<td class="num">${heelText(r.heelDeg)}</td><td class="num muted">${r.trimDeg == null ? '—' : f0(r.trimDeg)}</td>` : ''}${start && lineShown() ? `<td class="num">${r.lineM == null ? '—' : f0(r.lineM)}</td>` : ''}</tr>`;
       })
       .join('');
     const el = q('now');
@@ -238,7 +239,7 @@ ${footHtml()}`;
       const cells = b ? gunCells(b) : [];
       gunEl.hidden = !b || !cells.length;
       gunEl.innerHTML = b && cells.length
-        ? `<p class="gr-head">${esc(b.sail)} at the gun</p><dl class="gun-readout" aria-label="${esc(`${b.sail} at the gun`)}">${cells.map((c) => `<div class="gr-cell" title="${esc(c.title)}"><dt>${esc(c.label)}</dt><dd>${esc(c.value)}</dd></div>`).join('')}</dl>`
+        ? `<p class="gr-head">${esc(b.name)} at the gun</p><dl class="gun-readout" aria-label="${esc(`${b.name} at the gun`)}">${cells.map((c) => `<div class="gr-cell" title="${esc(c.title)}"><dt>${esc(c.label)}</dt><dd>${esc(c.value)}</dd></div>`).join('')}</dl>`
         : '';
       q('start-table').innerHTML = startTable(a, highlight, startSort, { places: false });
       renderKeyLine(q('start-table-cap'), startTableKey(a));
@@ -279,7 +280,7 @@ ${footHtml()}`;
     el.hidden = a.boats.length < 2;
     if (el.hidden) return;
     const chips = a.boats
-      .map((b) => `<button type="button" class="act-chip logs-pick-boat" data-pick="${esc(b.id)}" aria-pressed="${highlight === b.id}"><i class="sw" style="background:${boatColor(b, a!.boats.length)}"></i>${esc(b.sail)}${b.name !== `#${b.sail}` ? ` <span class="bname">${esc(b.name)}</span>` : ''}</button>`)
+      .map((b) => `<button type="button" class="act-chip logs-pick-boat" data-pick="${esc(b.id)}" aria-pressed="${highlight === b.id}"><i class="sw" style="background:${boatColor(b, a!.boats.length)}"></i>${esc(b.name)}</button>`)
       .join('');
     el.innerHTML = `<div class="logs-pick-row" role="group" aria-label="Pick a boat"><button type="button" class="act-chip logs-pick-boat" data-pick="" aria-pressed="${highlight == null}">All boats</button>${chips}</div>`;
   };
@@ -424,7 +425,7 @@ ${footHtml()}`;
       race.boats.map(async (boat): Promise<LogBoatInput | null> => {
         try {
           const track = await decodePayload(new Uint8Array(await fetchLog(boat.url)));
-          return track.t.length > 1 ? { id: boat.fileId, sail: boat.sail, boatClass: boat.boatClass, track, second: boat.second } : null;
+          return track.t.length > 1 ? { id: boat.fileId, sail: boat.sail, name: boat.name, boatClass: boat.boatClass, track, second: boat.second } : null;
         } catch {
           return null;
         }

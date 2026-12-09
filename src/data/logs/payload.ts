@@ -1,8 +1,8 @@
 /**
  * One found race (detect.ts) as the compact "RVKX" payload a boat log uploads: the boat's fixes from
  * 5 min before the gun to 2 min after the end, at the log's full rate, with the header's log variant
- * (PayloadHeader.kind 'log': placeholder ids, the sail and class the uploader typed, the race's end,
- * no boat name). Nothing outside the window (the dock, the sail out) leaves the phone.
+ * (PayloadHeader.kind 'log': placeholder ids, the boat name, sail number and class the uploader typed,
+ * and the race's end). Nothing outside the window (the dock, the sail out) leaves the phone.
  */
 import { encodePayload, type PayloadHeader } from '../vkx/compact';
 import { payloadPings, payloadTimers } from '../vkx/events';
@@ -13,9 +13,16 @@ import type { FoundRace } from './detect';
 /** Timer events and line pings are kept from this long before the gun (the line is pinged 5–20 min out). */
 export const EVENTS_PRE_GUN_MS = 60 * 60_000;
 
+/** The boat as typed: `sail` is '' when only the name was given. */
+export interface LogBoat {
+  sail: string;
+  name?: string | null;
+  boatClass?: string | null;
+}
+
 export type LogHeaderInput = Omit<PayloadHeader, 'cols' | 'n' | 't0' | 't1' | 'format' | 'v'>;
 
-export function logHeader(log: VkxLog, r: FoundRace, boat: { sail: string; boatClass?: string | null }, src: { sha256: string; bytes: number }, t0: number, t1: number): LogHeaderInput {
+export function logHeader(log: VkxLog, r: FoundRace, boat: LogBoat, src: { sha256: string; bytes: number }, t0: number, t1: number): LogHeaderInput {
   // The validator wants every event within an hour of the samples.
   const from = Math.max(r.gunMs - EVENTS_PRE_GUN_MS, t0 - 3_600_000);
   const to = Math.min(r.toMs, t1 + 3_600_000);
@@ -27,6 +34,7 @@ export function logHeader(log: VkxLog, r: FoundRace, boat: { sail: string; boatC
     gunMs: r.gunMs,
     sn: LOG_SN,
     sail: boat.sail,
+    ...(boat.name ? { name: boat.name } : {}),
     rateHz: logSummary(log).rateHz,
     timers: payloadTimers(log.timers, r.gunMs, from, to),
     pings: payloadPings(log.pings, r.gunMs, from, to),
@@ -54,7 +62,7 @@ export function windowOf(log: VkxLog, r: FoundRace): [number, number] {
 export async function logPayloadFor(
   log: VkxLog,
   r: FoundRace,
-  boat: { sail: string; boatClass?: string | null },
+  boat: LogBoat,
   src: { sha256: string; bytes: number },
 ): Promise<{ bytes: Uint8Array; n: number } | null> {
   const [i0, i1] = windowOf(log, r);

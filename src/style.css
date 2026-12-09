@@ -162,8 +162,39 @@ a { color: var(--accent); }
 }
 .masthead .tag { margin: 2px 0 0; color: var(--on-carbon-muted); font-size: 0.8rem; line-height: 1.3; }
 @media (max-width: 420px) {
-  .masthead .tag { display: none; }
+  html[data-route='landing'] .masthead .tag { display: none; }
+  .masthead .tag { font-size: 0.75rem; line-height: 1.25; }
 }
+
+/* The two areas (html[data-route], set before first paint): each names itself after the wordmark in its own accent,
+   with its own caption; the tab bar under it marks the one you're on. Both accents clear 7:1 on carbon. */
+.masthead { --area-regattas: #6cb0f5; --area-logs: #4fd1a5; --area: var(--area-regattas); }
+html[data-route='logs'] .masthead { --area: var(--area-logs); }
+.masthead-area { display: none; font-family: var(--sans); font-size: 18px; font-weight: 700; font-stretch: 100%; font-variation-settings: normal; letter-spacing: 0; text-transform: none; color: var(--area); }
+.masthead-sep { color: var(--on-carbon-muted); font-weight: 400; }
+html[data-route='app'] .masthead-area[data-area='regattas'], html[data-route='logs'] .masthead-area[data-area='logs'] { display: inline; }
+/* The plain caption is the landing page's and Regattas'; Boat logs has its own. */
+.masthead .tag[data-area='logs'], html[data-route='logs'] .masthead .tag:not([data-area]) { display: none; }
+html[data-route='logs'] .masthead .tag[data-area='logs'] { display: block; }
+/* The title shrinks (its caption truncates) rather than pushing Account onto a row of its own. */
+html:not([data-route='landing']) .masthead-title { flex-basis: 0; }
+@media (max-width: 420px) {
+  .wordmark { font-size: 19px; white-space: nowrap; }
+  .masthead-area { font-size: 15px; }
+}
+
+.areas { border-top: 1px solid var(--on-carbon-line); }
+html[data-route='landing'] .areas { display: none; }
+.areas-inner { max-width: var(--page-max); margin: 0 auto; padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px)); list-style: none; display: flex; gap: 4px; }
+.area-tab { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--on-carbon-muted); font-size: 0.92rem; font-weight: 600; text-decoration: none; }
+.area-tab:hover { color: var(--on-carbon); }
+.area-tab::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: transparent; }
+.area-tab:hover::after { background: var(--on-carbon-line); }
+/* An inset ring, so nothing around the 44 px tab clips it; the transparent outline still shows in forced colors. */
+.areas .area-tab:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 2px var(--on-carbon); border-radius: 6px; }
+/* The tab you're on: by route before the script runs, by aria-current after (src/areas.ts sets both in step). */
+html[data-route='app'] .area-tab[data-area='regattas'], html[data-route='logs'] .area-tab[data-area='logs'], .area-tab[aria-current] { color: var(--on-carbon); font-weight: 700; }
+html[data-route='app'] .area-tab[data-area='regattas']::after, html[data-route='logs'] .area-tab[data-area='logs']::after, .area-tab[aria-current]::after { background: var(--area); }
 
 /* 44 px hit target: the 40 px tile plus the switcher affordance beside it. */
 .switcher-open {
@@ -1792,32 +1823,17 @@ html:not([data-route='logs']) #logs { display: none; }
 
 /* ---------- boat logs (`/regattas/logs`: src/ui/logs/) ---------- */
 
-/* The way in, beside the race picker: a control in the row's own height and look (bottom-aligned with the selects
-   under their captions), the accent only on its icon. A full-width button of its own on a phone. */
-.controls .logs-link { align-self: flex-end; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 0 14px 0 11px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 0.9rem; font-weight: 700; text-decoration: none; white-space: nowrap; }
-.controls .logs-link[hidden] { display: none; }
-.controls .logs-link svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
-.controls .logs-link:hover { border-color: var(--ink-2); background: var(--act-bg); }
-@media (max-width: 600px) {
-  .controls .logs-link { flex-basis: 100%; min-height: 44px; }
-}
-@media (pointer: coarse) {
-  .controls .logs-link { min-height: 44px; }
-}
-
 .logs { max-width: 880px; margin: 0 auto; padding: 14px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); }
 .logs h2 { font-size: 1.3rem; line-height: 1.25; margin: 0 0 4px; letter-spacing: -0.01em; }
 .logs p { line-height: 1.45; }
 .logs-ic { width: 18px; height: 18px; flex: none; }
 
-/* Breadcrumb: "‹ Regattas › Boat logs › …" on every page. Regattas is the way back to the race picker. */
+/* Breadcrumb inside a day or the upload: "Boat logs › Annapolis, MD › …". The masthead's tabs lead back to the regattas. */
 .logs-crumbs { margin: 0 0 14px; font-size: 0.9rem; color: var(--ink-2); }
 .logs-crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; }
 .logs-crumbs li { display: inline-flex; align-items: center; min-width: 0; }
 .logs-crumbs a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 4px; border-radius: 6px; color: var(--act-ink); font-weight: 600; text-decoration: none; }
 .logs-crumbs a:hover { background: var(--act-bg); text-decoration: underline; text-underline-offset: 3px; }
-.logs-crumbs .logs-crumb-home { gap: 2px; padding-left: 0; padding-right: 8px; }
-.logs-crumbs .logs-crumb-home .logs-ic { width: 16px; height: 16px; }
 .logs-crumbs [aria-current='page'] { padding: 0 4px; color: var(--ink); overflow-wrap: anywhere; }
 .logs-crumb-sep { color: var(--ink-3); padding: 0 2px; }
 @media (pointer: coarse) {
@@ -1937,7 +1953,14 @@ html:not([data-route='logs']) #logs { display: none; }
 }
 .logs-field { display: grid; gap: 4px; font-size: 0.85rem; font-weight: 600; color: var(--ink-2); }
 .logs-field input, .logs-field select { min-height: 44px; padding: 6px 10px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 1rem; font-weight: 400; }
-.logs-field input[aria-invalid='true'] { border-color: var(--bad); }
+.logs-field input[aria-invalid='true'] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+/* The boat: name and sail number side by side, at least one; the problem under both, never inside a label. */
+.logs-boat-set { margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
+.logs-boat-set legend { padding: 0; font-size: 0.92rem; font-weight: 700; color: var(--ink); }
+.logs-card .logs-hint { margin: 2px 0 0; color: var(--ink-2); font-size: 0.85rem; }
+.logs-boat-set .logs-fields { margin: 8px 0 0; }
+.logs-field-err:empty { display: none; }
+.logs-card .logs-field-err .logs-error { margin: 6px 0 0; }
 .logs-opt { font-weight: 400; color: var(--ink-3); }
 .logs-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 .logs-actions-start { justify-content: flex-start; }

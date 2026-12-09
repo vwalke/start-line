@@ -172,7 +172,7 @@ export interface AnalyzeOptions {
   mapPreMs?: number;
 }
 
-const tagOf = (b: Boat): string => (b.name && b.name !== `#${b.sail}` ? `#${b.sail} (${b.name})` : `#${b.sail}`);
+const tagOf = (b: Boat): string => (b.labeled ? b.name : b.name && b.name !== `#${b.sail}` ? `#${b.sail} (${b.name})` : `#${b.sail}`);
 
 export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAnalysis {
   const notes: RaceNote[] = [];
@@ -678,6 +678,7 @@ export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAna
       id: b.id,
       sail: b.sail,
       name: b.name,
+      ...(b.labeled ? { labeled: true as const } : {}),
       colorSlot: ranked ? sailOrder.indexOf(b) : -1,
       finishPos: official ? (ranked ? (b.officialPlace ?? null) : null) : pos >= 0 ? pos + 1 : null,
       ...(b.officialCode ? { finishCode: b.officialCode } : {}),

@@ -23,7 +23,7 @@ const lr = logRaceData(RACE, [
 ]);
 const a = analyzeRace(lr.data);
 const over = a.boats.find((b) => b.sail === 'USA 3')!;
-const titleOf = (svg: string, sail: string): string => svg.match(new RegExp(`<title>#${sail}:[^<]*</title>`))?.[0] ?? '';
+const titleOf = (svg: string, sail: string): string => svg.match(new RegExp(`<title>#?${sail}:[^<]*</title>`))?.[0] ?? '';
 const rowOf = (html: string, id: string): string => html.match(new RegExp(`<tr data-id="${id}"[^]*?</tr>`))?.[0] ?? '';
 
 describe('a boat past the line at the gun, on the boat-log path', () => {

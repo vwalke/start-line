@@ -4,7 +4,10 @@ import { dayHtml, dayLine, daysHtml, doneHtml, errorHtml, loadingHtml, noTimerHt
 import { LogsError, uploadErrorText } from '../src/data/logs/api';
 import { UNREADABLE } from '../functions/_logs';
 import { esc } from '../src/ui/format';
-import { knownClass, normalizeSail, sameBoat, validSail } from '../src/data/logs/boat';
+import { boatLabel, checkBoat, knownClass, normalizeSail, replacesBoat, sameBoat, validBoatName, validSail } from '../src/data/logs/boat';
+import { areaOf, markArea } from '../src/areas';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { fromGun, projection, stateAt, thinned } from '../src/data/logs/replay';
 import type { DayView } from '../src/data/logs/api';
 import type { PayloadTrack } from '../src/data/vkx/compact';
@@ -46,8 +49,39 @@ describe('sail numbers and classes', () => {
     expect(validSail('<script>1')).toBeNull();
   });
   it('one boat whatever the punctuation; a bare number is a different boat', () => {
-    expect(sameBoat('USA 833', 'usa-833')).toBe(true);
-    expect(sameBoat('USA 833', '833')).toBe(false);
+    expect(sameBoat({ sail: 'USA 833' }, { sail: 'usa-833' })).toBe(true);
+    expect(sameBoat({ sail: 'USA 833' }, { sail: '833' })).toBe(false);
+  });
+  it('a boat with no sail number is its name, whatever the case or spacing; with one, the sail number decides', () => {
+    expect(sameBoat({ sail: '', name: 'Rhumb  Line' }, { sail: '', name: 'rhumb line' })).toBe(true);
+    expect(sameBoat({ sail: '', name: 'Kestrel' }, { sail: '', name: 'Rhumb Line' })).toBe(false);
+    expect(sameBoat({ sail: 'USA 833', name: 'Kestrel' }, { sail: 'USA 833', name: 'Rhumb Line' })).toBe(true);
+    expect(sameBoat({ sail: 'USA 833', name: 'Kestrel' }, { sail: '', name: 'Kestrel' })).toBe(false);
+  });
+  it('a later log of a name-only boat with the same name and a sail number replaces it; another name never does', () => {
+    expect(replacesBoat({ sail: '', name: 'Rhumb  Line' }, { sail: 'USA 833', name: 'rhumb line' })).toBe(true);
+    expect(replacesBoat({ sail: '', name: 'Rhumb Line' }, { sail: 'USA 833', name: 'Kestrel' })).toBe(false);
+    expect(replacesBoat({ sail: '', name: 'Rhumb Line' }, { sail: 'USA 833', name: null })).toBe(false);
+    expect(replacesBoat({ sail: 'USA 101', name: 'Rhumb Line' }, { sail: 'USA 833', name: 'Rhumb Line' })).toBe(false);
+    expect(replacesBoat({ sail: 'USA 833', name: null }, { sail: 'USA 833', name: 'Rhumb Line' })).toBe(true);
+  });
+  it('labels a boat "Name (Sail)", else whichever there is', () => {
+    expect(boatLabel({ sail: 'USA 833', name: 'Rhumb Line' })).toBe('Rhumb Line (USA 833)');
+    expect(boatLabel({ sail: 'USA 833', name: null })).toBe('USA 833');
+    expect(boatLabel({ sail: 'USA 833' })).toBe('USA 833');
+    expect(boatLabel({ sail: '', name: 'Kestrel' })).toBe('Kestrel');
+  });
+  it('checks the boat fields: one of the two, a plain name, a sail number with a digit', () => {
+    expect(checkBoat('', '  ')).toEqual({ field: 'both', message: "Add the boat's name or its sail number." });
+    expect(checkBoat('<b>x</b>', '')).toMatchObject({ field: 'name' });
+    expect(checkBoat('', 'NONE')).toMatchObject({ field: 'sail', message: 'A sail number needs at least one digit, like USA 833.' });
+    expect(checkBoat(' Rhumb   Line ', '')).toEqual({ name: 'Rhumb Line', sail: '' });
+    expect(checkBoat('', 'usa833')).toEqual({ name: null, sail: 'USA 833' });
+    expect(checkBoat("Can't Touch This", 'USA 833')).toEqual({ name: "Can't Touch This", sail: 'USA 833' });
+    expect(validBoatName('x'.repeat(41))).toBeNull();
+    expect(validBoatName('Rhumb Line (II): Too')).toBe('Rhumb Line (II): Too');
+    expect(validBoatName('Say "Hi"')).toBeNull();
+    expect(validBoatName('a<b')).toBeNull();
   });
   it("takes the class list's own spelling", () => {
     expect(knownClass('j70')).toBe('J/70');
@@ -65,9 +99,9 @@ describe('boat-log copy', () => {
         label: '1:55 PM start',
         fleet: 'J/70',
         boats: [
-          { fileId: 'f000000001', sail: 'USA 833', boatClass: 'J/70', by: 'gmail.com', mine: true, second: false, rateHz: 10, gunMs: GUN, t0: GUN, t1: GUN, estimatedEnd: false, url: '/x' },
-          { fileId: 'f000000002', sail: 'USA 833', boatClass: 'J/70', by: 'yahoo.com', mine: false, second: true, rateHz: 10, gunMs: GUN, t0: GUN, t1: GUN, estimatedEnd: false, url: '/y' },
-          { fileId: 'f000000003', sail: 'USA 101', boatClass: null, by: '', mine: false, second: false, rateHz: 10, gunMs: GUN, t0: GUN, t1: GUN, estimatedEnd: true, url: '/z' },
+          { fileId: 'f000000001', sail: 'USA 833', name: 'Rhumb Line', boatClass: 'J/70', by: 'gmail.com', mine: true, second: false, rateHz: 10, gunMs: GUN, t0: GUN, t1: GUN, estimatedEnd: false, url: '/x' },
+          { fileId: 'f000000002', sail: 'USA 833', name: null, boatClass: 'J/70', by: 'yahoo.com', mine: false, second: true, rateHz: 10, gunMs: GUN, t0: GUN, t1: GUN, estimatedEnd: false, url: '/y' },
+          { fileId: 'f000000003', sail: '', name: 'Kestrel', boatClass: null, by: '', mine: false, second: false, rateHz: 10, gunMs: GUN, t0: GUN, t1: GUN, estimatedEnd: true, url: '/z' },
         ],
       },
     ],
@@ -75,6 +109,7 @@ describe('boat-log copy', () => {
   const review: ReviewModel = {
     fileName: 'usa833.vkx',
     over: 0,
+    name: '',
     sail: 'USA 833',
     boatClass: 'J/70',
     races: [
@@ -103,6 +138,10 @@ describe('boat-log copy', () => {
     expect(t).toContain('second log');
     expect(html.match(/data-logs="remove"/g)).toHaveLength(1);
     expect(t).toContain('times EST');
+    // Name (Sail) with both, else whichever was given.
+    expect(t).toContain('Rhumb Line (USA 833)');
+    expect(t).toMatch(/\bKestrel\b(?! \()/);
+    expect(html).toContain('data-boat="Rhumb Line (USA 833)"');
   });
 
   it("uploader line names a domain only", () => {
@@ -120,6 +159,16 @@ describe('boat-log copy', () => {
     expect(html).toMatch(/role="switch"[^>]*data-gun="\d+"/);
     expect(t).toContain('Include anyway');
     expect(html).toContain('name="sail" value="USA 833"');
+    expect(html).toContain('name="boatName" value=""');
+    expect(html).toContain('<label for="logs-boat-name">Boat name</label>');
+    expect(html).toContain('<label for="logs-sail">Sail number</label>');
+    // Never a field a browser fills with the sailor's own name, which would then show publicly.
+    expect(html).not.toMatch(/name="name"/);
+    for (const id of ['logs-boat-name', 'logs-sail']) {
+      const input = new RegExp(`<input id="${id}"[^>]*>`).exec(html)?.[0] ?? '';
+      expect(input).toContain('autocomplete="off"');
+      expect(input).toContain('spellcheck="false"');
+    }
     expect(html).toMatch(/<option value="J\/70" selected>/);
     expect(t).toContain(SHARE_LINE);
     expect(SHARE_LINE).toBe('Shared with signed-in Recall users. Shown with your email domain only.');
@@ -139,15 +188,15 @@ describe('boat-log copy', () => {
       daysHtml({ days: [{ id: 'AbCdEfGhIj', name: 'Annapolis, MD', date: '2026-12-06', dateLabel: 'Sun Dec 6', starts: 1, boats: 1 }], next: '2026-12-01', q: 'ann' }),
       dayHtml(day),
       dayHtml({ ...day, races: [] }),
-      reviewHtml({ ...review, over: 2, sailError: "Type the boat's sail number, like USA 833.", error: 'x' }),
+      reviewHtml({ ...review, over: 2, boatError: { field: 'both', message: "Add the boat's name or its sail number." }, error: 'x' }),
       pickHtml(),
       pickHtml({ busy: 'Reading the log…', error: 'y' }),
       noTimerHtml('a.vkx'),
       progressHtml([{ gunMs: GUN, state: 'uploading' }, { gunMs: GUN, state: 'failed', message: 'z' }]),
-      doneHtml({ sail: 'USA 833', done: [], failed: [] }),
+      doneHtml({ boat: 'USA 833', done: [], failed: [] }),
       signedOutHtml(true),
       signedOutHtml(false),
-      doneHtml({ sail: 'USA 833', done: [], failed: [{ gunMs: GUN, state: 'failed', message: UNREADABLE }] }),
+      doneHtml({ boat: 'USA 833', done: [], failed: [{ gunMs: GUN, state: 'failed', message: UNREADABLE }] }),
       errorHtml('Boat logs are unavailable right now. Try again in a minute.'),
       loadingHtml(),
     ].map(text);
@@ -161,21 +210,39 @@ describe('boat-log copy', () => {
     ['review', reviewHtml(review)],
     ['no timer', noTimerHtml('a.vkx')],
     ['progress', progressHtml([{ gunMs: GUN, state: 'uploading' }])],
-    ['done', doneHtml({ sail: 'USA 833', done: [], failed: [] })],
+    ['done', doneHtml({ boat: 'USA 833', done: [], failed: [] })],
     ['signed out', signedOutHtml(true)],
     ['error', errorHtml('x')],
     ['loading', loadingHtml()],
   ];
 
-  it('every page starts with the way back to the regattas', () => {
+  it('the tabs lead back to the regattas, so no page repeats a Regattas link; inside a day or the upload, a crumb back to Boat logs', () => {
     for (const [name, html] of pages()) {
-      const crumbs = html.trimStart();
-      expect(crumbs.startsWith('<nav class="logs-crumbs" aria-label="Breadcrumb">'), name).toBe(true);
-      expect(crumbs, name).toMatch(/^<nav[^>]*><ol><li><a href="\/regattas" class="logs-crumb-home">.*?Regattas<\/a><\/li>/);
-      // Leaving for the regattas is a real page load, not a boat-log move.
-      expect(crumbs.match(/<a href="\/regattas" class="logs-crumb-home">/)?.[0], name).not.toContain('data-logs-nav');
+      expect(html, name).not.toContain('href="/regattas"');
+      expect(html, name).not.toContain('logs-crumb-home');
     }
-    expect(text(dayHtml(day))).toContain('Regattas › Boat logs › Annapolis, MD');
+    for (const name of ['day', 'pick', 'review', 'no timer', 'progress', 'done']) {
+      const html = pages().find(([n]) => n === name)![1].trimStart();
+      expect(html, name).toMatch(/^<nav class="logs-crumbs" aria-label="Breadcrumb"><ol><li><a href="\/regattas\/logs" data-logs-nav>Boat logs<\/a><\/li>/);
+    }
+    for (const name of ['days', 'signed out', 'error', 'loading']) expect(pages().find(([n]) => n === name)![1], name).not.toContain('logs-crumbs');
+    expect(text(dayHtml(day))).toContain('Boat logs › Annapolis, MD');
+  });
+
+  it('review: the boat problem sits in its own wrapper under both fields, never inside a label', () => {
+    const html = reviewHtml({ ...review, sail: '', boatError: { field: 'both', message: "Add the boat's name or its sail number." } });
+    expect(html).toMatch(/<div id="logs-boat-err" class="logs-field-err" aria-live="polite"><p class="logs-error">Add the boat&#39;s name or its sail number\.<\/p><\/div>/);
+    for (const m of html.matchAll(/<label[\s\S]*?<\/label>/g)) expect(m[0]).not.toContain('logs-error');
+    expect(html.match(/aria-invalid="true"/g)).toHaveLength(2);
+    expect(html).toContain('aria-describedby="logs-boat-hint logs-boat-err"');
+    const sailOnly = reviewHtml({ ...review, sail: 'NONE', boatError: { field: 'sail', message: 'A sail number needs at least one digit, like USA 833.' } });
+    expect(sailOnly.match(/aria-invalid="true"/g)).toHaveLength(1);
+    expect(sailOnly).toMatch(/name="sail"[^>]*aria-invalid="true"/);
+    expect(reviewHtml(review)).not.toContain('aria-invalid');
+  });
+
+  it('done: the boat by its label', () => {
+    expect(text(doneHtml({ boat: 'Rhumb Line (USA 833)', done: [{ dayId: 'AbCdEfGhIj', raceId: 'KlMnOpQrSt', fileId: 'f000000001', day: { name: 'Annapolis, MD', date: '2026-12-06', dateLabel: 'Sun Dec 6' }, race: { label: '1:55 PM start' }, replaced: 0 }], failed: [] }))).toContain('Rhumb Line (USA 833) is up');
   });
 
   it('captions are one short line; the explaining sits in a closed "How to read this"', () => {
@@ -193,7 +260,7 @@ describe('boat-log copy', () => {
     expect(uploadErrorText(new LogsError(UNREADABLE, 422, 'unreadable'))).toBe(UNREADABLE);
     expect(uploadErrorText(new LogsError('Recall answered 502.', 502, 'error'))).not.toMatch(/502/);
     expect(uploadErrorText(new Error('Bad header length'))).not.toMatch(/header/i);
-    const done = doneHtml({ sail: 'USA 833', done: [], failed: [{ gunMs: GUN, state: 'failed', message: UNREADABLE }] });
+    const done = doneHtml({ boat: 'USA 833', done: [], failed: [{ gunMs: GUN, state: 'failed', message: UNREADABLE }] });
     expect(text(done)).toContain('Nothing was uploaded');
     expect(done).toContain(esc(UNREADABLE));
   });
@@ -251,5 +318,60 @@ describe('replay math', () => {
     expect(fromGun(GUN - 270_000, GUN)).toBe('4:30 before the start');
     expect(fromGun(GUN + 3_725_000, GUN)).toBe('1:02:05 after the start');
     expect(fromGun(GUN, GUN)).toBe('At the start');
+  });
+});
+
+describe('Regattas | Boat logs', () => {
+  const html = readFileSync(fileURLToPath(new URL('../index.html', import.meta.url)), 'utf8');
+  const css = readFileSync(fileURLToPath(new URL('../src/style.css', import.meta.url)), 'utf8');
+  const header = html.slice(html.indexOf('<header class="masthead">'), html.indexOf('</header>'));
+
+  it('a tab bar under the masthead: Regattas and Boat logs, in that order, as plain links', () => {
+    const nav = /<nav class="areas" aria-label="Recall areas">([\s\S]*?)<\/nav>/.exec(header)?.[1] ?? '';
+    const tabs = [...nav.matchAll(/<a class="area-tab" href="([^"]+)" data-area="(\w+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2], m[3]]);
+    expect(tabs).toEqual([
+      ['/regattas', 'regattas', 'Regattas'],
+      ['/regattas/logs', 'logs', 'Boat logs'],
+    ]);
+    expect(header.indexOf('class="masthead-inner"')).toBeLessThan(header.indexOf('class="areas"'));
+  });
+
+  it('the masthead names the area, with its own one-line caption', () => {
+    expect(header).toContain('<h1 class="wordmark">Recall<span class="masthead-area" data-area="regattas"><span class="masthead-sep"> · </span>Regattas</span><span class="masthead-area" data-area="logs"><span class="masthead-sep"> · </span>Boat logs</span></h1>');
+    const captions = [...header.matchAll(/<p class="tag"(?: data-area="(\w+)")?>([^<]+)<\/p>/g)].map((m) => [m[1] ?? 'regattas', m[2]]);
+    expect(captions.map((c) => c[0])).toEqual(['regattas', 'logs']);
+    expect(css).toContain("html[data-route='logs'] .masthead .tag:not([data-area]) { display: none; }");
+    for (const [, c] of captions) expect(c.length).toBeLessThanOrEqual(52);
+    // Each area's accent, and the current tab marked by route before any script runs.
+    expect(css).toMatch(/html\[data-route='logs'\] \.masthead \{ --area: var\(--area-logs\); \}/);
+    expect(css).toContain("html[data-route='app'] .area-tab[data-area='regattas'], html[data-route='logs'] .area-tab[data-area='logs'], .area-tab[aria-current]");
+    expect(css).toContain("html[data-route='landing'] .areas { display: none; }");
+  });
+
+  it('the old ways across are gone: no Boat logs button by the race picker', () => {
+    expect(html).not.toContain('id="logs-link"');
+    expect(css).not.toContain('.logs-link');
+  });
+
+  it('marks the current area with aria-current, and none on the landing page', () => {
+    expect(areaOf('app')).toBe('regattas');
+    expect(areaOf('logs')).toBe('logs');
+    expect(areaOf('landing')).toBeNull();
+    const tabs = [
+      { dataset: { area: 'regattas' }, attrs: new Map<string, string>() },
+      { dataset: { area: 'logs' }, attrs: new Map<string, string>() },
+    ].map((t) => ({ ...t, setAttribute: (k: string, v: string) => t.attrs.set(k, v), removeAttribute: (k: string) => t.attrs.delete(k) }));
+    const doc = { querySelectorAll: () => tabs } as unknown as Document;
+    const current = () => tabs.map((t) => t.attrs.get('aria-current') ?? null);
+    markArea('logs', doc);
+    expect(current()).toEqual([null, 'page']);
+    markArea('app', doc);
+    expect(current()).toEqual(['page', null]);
+    markArea('landing', doc);
+    expect(current()).toEqual([null, null]);
+  });
+
+  it('page views: both tabs and every boat-log path are on the allowlist', () => {
+    for (const p of ['/regattas', '/regattas/logs', '/regattas/logs/upload', '/regattas/logs/day', '/regattas/logs/race']) expect(TRACK_PATHS).toContain(p);
   });
 });

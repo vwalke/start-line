@@ -13,7 +13,10 @@ export interface DayListItem {
 
 export interface DayBoat {
   fileId: string;
+  /** '' when the uploader gave only the boat's name. */
   sail: string;
+  /** The boat's name, or null. Label with boat.ts boatLabel. */
+  name: string | null;
   boatClass: string | null;
   by: string;
   mine: boolean;
