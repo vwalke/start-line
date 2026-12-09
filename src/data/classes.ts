@@ -33,6 +33,9 @@ const DIMS: Record<string, ClassDims> = {
   cape31: { loaM: 9.55, beamM: 3.05, bowCm: 444 },
   // IC37 Class specifications, https://ic37class.org (LOA 11.30 m, beam 3.65 m; the ORC certificates agree).
   ic37: { loaM: 11.3, beamM: 3.65, bowCm: 490 },
+  // LOA 10.70 m includes the bowsprit (hull LWL 8.50 m), beam 2.50 m, https://www.juanyachtdesign.com/design-by-juan-k/clubswan-28/
+  // (Nautor Swan's brochure agrees). No published tracker-to-bow offset, so no bowCm.
+  clubswan28: { loaM: 10.7, beamM: 2.5 },
 };
 
 /** Other names a feed uses for a class (normalized) → its DIMS key. */
@@ -40,6 +43,15 @@ const ALIASES: Record<string, string> = {
   c31: 'cape31', // RaceSense division name / event classLabel for the C31 Gold Cup ("C31", "C 31")
   // The IC37 NA division name and boatClass are "IC37" ("IC 37" normalizes to the same DIMS key); the builder's name:
   melgesic37: 'ic37',
+  // ClubSwan 28: the class's short name and the names it goes by.
+  cs28: 'clubswan28',
+  swan28: 'clubswan28',
+};
+
+/** A class's DIMS / KITES key: its normalized name, or what that name is another name for ("CS28" → "clubswan28"). */
+export const classKey = (name: string): string => {
+  const key = normalizeClass(name);
+  return ALIASES[key] ?? key;
 };
 
 /** "J/70", "J70", "j-70" → "j70". */
@@ -51,6 +63,7 @@ export const normalizeClass = (name: string): string => name.toLowerCase().repla
  */
 export const CLASS_LIST: readonly string[] = [
   'Cape 31',
+  'ClubSwan 28',
   'Dragon',
   'Etchells',
   'IC37',
@@ -92,6 +105,9 @@ const KITES: Record<string, KiteKind> = {
   viper640: 'asym',
   cape31: 'asym',
   ic37: 'asym',
+  // A spinnaker set from the bowsprit (class rules C.9.6 and the 87 m² spinnaker limit),
+  // https://www.nautorswan.com/w1/wp-content/uploads/2026/02/10-ClubSwan28-Class-Rules-2026.v6.pdf
+  clubswan28: 'asym',
   etchells: 'sym',
   j22: 'sym',
   j24: 'sym',

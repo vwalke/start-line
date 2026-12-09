@@ -19,8 +19,11 @@
 // migration) and the same in-memory R2, with sign-in on and emails written to this console. All DEV ONLY:
 //   --logs                 just that
 //   --dev-user=<email>     sign that sailor in: a real session row, its cookie set on page loads (localhost only)
-//   --geocode=fixture      name new days from the seed venues, else "Near <lat>, <lon>"; Nominatim is never called
-//   --seed-logs            a demo day (tests/logsSeed.ts, synthetic): Annapolis, last Sunday, three starts
+//   --geocode=fixture      name days from the seed venues, else the real place-name logic (functions/_geocode.ts)
+//                          over the made-up Nominatim of tests/nominatimFixture.ts (around Fort Lauderdale; elsewhere
+//                          "Near <lat>, <lon>"); the real Nominatim is never called
+//   --seed-logs            demo days (tests/logsSeed.ts, synthetic): Annapolis last Sunday, three starts, and a day
+//                          off Fort Lauderdale the day before; the dev user owns a few of the logs
 import { readFileSync } from 'node:fs';
 import { createServer } from 'vite';
 
@@ -106,12 +109,15 @@ function logsStack(server, bucketOf) {
     };
     const geo = await server.ssrLoadModule('/functions/_geocode.ts');
     const { venueAt } = await server.ssrLoadModule('/src/data/logs/venues.ts');
-    const deps = fixtureGeocode ? { place: async (lat, lon) => venueAt(lat, lon)?.name ?? geo.fallbackPlace(lat, lon), cache: null } : { cache: null };
+    const { fixtureNominatim } = await server.ssrLoadModule('/tests/nominatimFixture.ts');
+    const fixturePlace = async (lat, lon) =>
+      venueAt(lat, lon)?.name ?? (await geo.placeName(lat, lon, { fetch: fixtureNominatim(), sleep: async () => undefined, probe: true, cache: null })).name;
+    const deps = fixtureGeocode ? { place: fixturePlace, cache: null } : { cache: null };
     const seedMod = await server.ssrLoadModule('/tests/logsSeed.ts');
     const cookie = devUser ? await seedMod.devSession(db, devUser, Date.now()) : null;
     if (seed) {
       const day = await seedMod.seedLogs({ db, env, deps, devEmail: devUser ?? 'sailor@gmail.com', now: Date.now(), origin: `http://localhost:${port}` });
-      console.log(`[logs-mock] DEV: seeded a demo day (synthetic) on ${day}`);
+      console.log(`[logs-mock] DEV: seeded demo days (synthetic) on and before ${day}`);
     }
     return { db, env, deps, cookie };
   };
@@ -148,6 +154,7 @@ function vkxMock() {
                 '/api/logs/upload': req.method === 'POST' ? L.handleUpload : null,
                 '/api/logs/resolve': req.method === 'POST' ? L.handleResolve : null,
                 '/api/logs/days': req.method === 'GET' ? L.handleDays : null,
+                '/api/logs/mine': req.method === 'GET' ? L.handleMine : null,
                 '/api/logs/data': req.method === 'GET' ? L.handleData : null,
                 [`/api/logs/day/${id}`]: req.method === 'GET' ? L.handleDay : null,
                 [`/api/logs/file/${id}`]: req.method === 'DELETE' ? L.handleDeleteFile : null,

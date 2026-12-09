@@ -81,6 +81,7 @@ export const TRACK_PATHS = [
   '/regattas/report',
   '/regattas/logs',
   '/regattas/logs/upload',
+  '/regattas/logs/mine',
   '/regattas/logs/day',
   '/regattas/logs/race',
 ] as const;

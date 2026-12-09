@@ -1,13 +1,13 @@
 /**
  * The boat-log pages (`/regattas/logs` and below, src/ui/logs/paths.ts): a page of their own, loaded instead of the
  * race app. Signed out, a short card with the account sheet's sign-in and nothing fetched; signed in, the days, a
- * day's starts, one start's replay, or the upload flow. Moves between them push history entries; back and forward
+ * day's starts, one start's replay, your own logs (to open or remove), or the upload flow. Moves between them push history entries; back and forward
  * re-render from the path.
  */
 import { createPaywall } from '../paywall';
-import { deleteFile, getDay, listDays, LogsError, type DayListItem } from '../../data/logs/api';
+import { deleteFile, getDay, listDays, listMine, LogsError, type DayListItem, type MyFile } from '../../data/logs/api';
 import { parseLogsPath, logsPath, type LogsView } from './paths';
-import { crumbsHtml, dayHtml, daysHtml, errorHtml, loadingHtml, signedOutHtml } from './views';
+import { crumbsHtml, dayHtml, daysHtml, errorHtml, loadingHtml, mineHtml, mineLoadingHtml, MINE_TITLE, signedOutHtml } from './views';
 import { startUpload, type UploadFlow } from './upload';
 import { startReplay, type Replay } from './replay';
 
@@ -20,6 +20,8 @@ export function startLogs(): void {
   let gen = 0;
   let child: UploadFlow | Replay | null = null;
   let days: { list: DayListItem[]; next: string | null; q: string } | null = null;
+  /** Your logs as last shown, so a Remove takes its row out without a reload. */
+  let mine: MyFile[] | null = null;
 
   const paywall = createPaywall({
     onChange: () => void syncMe(),
@@ -42,6 +44,15 @@ export function startLogs(): void {
     try {
       if (view.kind === 'upload') {
         child = startUpload(root!);
+        return;
+      }
+      if (view.kind === 'mine') {
+        root!.innerHTML = mineLoadingHtml();
+        const got = await listMine();
+        if (my !== gen) return;
+        mine = got.files;
+        root!.innerHTML = mineHtml({ files: mine });
+        document.title = `${MINE_TITLE} | Boat logs | Recall`;
         return;
       }
       if (view.kind === 'days') {
@@ -144,8 +155,9 @@ export function startLogs(): void {
 
   async function remove(fileId: string, boat: string): Promise<void> {
     const view = parseLogsPath(location.pathname);
-    if (view.kind !== 'day' || !fileId) return;
+    if ((view.kind !== 'day' && view.kind !== 'mine') || !fileId) return;
     if (!confirm(`Remove your log of ${boat}? It comes out of every start it's in.`)) return;
+    if (view.kind === 'mine') return removeMine(fileId);
     try {
       const before = await getDay(view.dayId);
       root!.innerHTML = dayHtml(before, fileId);
@@ -156,6 +168,21 @@ export function startLogs(): void {
       else go(logsPath({ kind: 'days' }));
     } catch (e) {
       root!.innerHTML = failHtml(e);
+    }
+  }
+
+  /** From Your logs: the row goes once the server has removed it (the empty line when it was the last). */
+  async function removeMine(fileId: string): Promise<void> {
+    const my = gen;
+    const list = mine ?? [];
+    root!.innerHTML = mineHtml({ files: list, removing: fileId });
+    try {
+      await deleteFile(fileId);
+      days = null;
+      mine = list.filter((f) => f.fileId !== fileId);
+      if (my === gen) root!.innerHTML = mineHtml({ files: mine });
+    } catch (e) {
+      if (my === gen) root!.innerHTML = mineHtml({ files: list, error: e instanceof LogsError ? e.message : 'Something went wrong. Try again in a minute.' });
     }
   }
 

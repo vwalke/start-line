@@ -42,6 +42,19 @@ export interface DayView {
   races: DayRace[];
 }
 
+/** One of the signed-in sailor's own logs (GET /api/logs/mine). */
+export interface MyFile {
+  fileId: string;
+  /** '' when the uploader gave only the boat's name. */
+  sail: string;
+  /** The boat's name, or null. Label with boat.ts boatLabel. */
+  name: string | null;
+  boatClass: string | null;
+  uploadedAt: number;
+  day: { id: string; name: string; date: string; dateLabel: string };
+  starts: { id: string; dayId: string; gunMs: number; label: string }[];
+}
+
 export interface Resolved {
   gunMs: number;
   date: string;
@@ -106,6 +119,8 @@ export const listDays = (o: { q?: string; before?: string } = {}, f?: typeof fet
   const s = qs.toString();
   return call(`/days${s ? `?${s}` : ''}`, {}, f);
 };
+
+export const listMine = (f?: typeof fetch): Promise<{ files: MyFile[] }> => call('/mine', {}, f);
 
 export const getDay = (id: string, f?: typeof fetch): Promise<DayView> => call(`/day/${encodeURIComponent(id)}`, {}, f);
 

@@ -1629,6 +1629,7 @@ other origins as the auth routes do.
 | `GET /api/logs/days[?q&before]` | days newest first, 30 a page: name, date, starts, boats. `q` matches the place, `before=YYYY-MM-DD` pages back (`next`). |
 | `GET /api/logs/day/<id>` | the day, its starts by gun, each start's boats (sail, name, class, uploader domain, `mine`, `second`, rate, span, estimated end, data URL) |
 | `GET /api/logs/data?race&file&h` | the payload. `h` is its SHA-256, so the URL is content-addressed; a stale `h` is 404. `cache-control: private, max-age=86400`, `Vary: Cookie`, never the edge cache. |
+| `GET /api/logs/mine` | the signed-in sailor's own logs only (filtered on the session's user server-side), newest upload first, up to 500: file id, sail, name, class, upload time, its day, and its starts (id, day id, label). No user id or email. 401 signed out. Behind **Your logs** (`/regattas/logs/mine`), linked from the days page, where each log opens its day or a start and has Remove. |
 | `DELETE /api/logs/file/<id>` | the owner removes the log (403 for anyone else) |
 
 **Days, places and starts** (`src/data/logs/{time,geo,group,venues}.ts`,
@@ -1644,18 +1645,34 @@ other origins as the auth routes do.
   The start's gun and position are the medians of its boats', recomputed on
   every join and removal. An emptied start is deleted, and so is an emptied
   day.
-- A new day's place is named once, when it's made: (1) the nearest seed
+- A new day's place is named when it's made: (1) the nearest seed
   venue within 15 km (`src/data/logs/venues.ts`: Annapolis, MD, Cascais, PT,
   and the other fixture venues, as RaceSense writes them); (2) else
   OpenStreetMap Nominatim's reverse geocode (`zoom=10`, English): city, town
-  or village plus the US state abbreviation, or the country outside the US;
-  (3) else "Near 38.97° N, 76.48° W".
+  or village plus the US state abbreviation, or the country outside the US.
+  A village or hamlet takes a city within 25 km from one coarser lookup
+  (`zoom=8`), so a small suburb reads as the city beside it; a town or city
+  is kept (Annapolis stays Annapolis); (3) else a suburb-level name;
+  (4) else "Near 38.97° N, 76.48° W" for now.
+- A day named "Near …°" (the pattern; no new column) is **renamed lazily**:
+  right after the upload that made it, and when the days list or the day is
+  read, at most one day a request, each day at most every 10 minutes, one at
+  a time per isolate, after the response (`waitUntil`). A rename also probes
+  toward shore: rings at 3, 8 and 15 km in 8 directions, stopping at the
+  first ring with a settlement, whose **best-known** one wins (city over town
+  over village, then Nominatim's importance, then population), so a race
+  2 miles off Dania Beach reads "Off Fort Lauderdale, FL". Then a named
+  water body ("Atlantic, off Florida", "Chesapeake Bay, MD"), then the county
+  (after the probes, since Florida's counties reach offshore). A rename that
+  finds nothing keeps the old name.
 - **Nominatim's usage policy:** server-side only (never from the browser,
-  never on resolve or list), an identifying User-Agent (Recall's UA plus a
-  contact URL), at most one request a second per isolate (a call within 1 s
-  of the last one skips Nominatim and uses the fallback rather than wait),
-  a 3 s timeout, and results cached per 0.01° cell (edge cache for 30 days,
-  plus a per-isolate map). The attribution line is on every boat-log page.
+  never on resolve), an identifying User-Agent (Recall's UA plus a
+  contact URL), at most one request a second per isolate (a new day's quick
+  lookup within 1 s of the last call uses the fallback rather than wait; a
+  rename waits its turn), at most 24 probes and 25 s for one name, a 3 s
+  timeout each, and names cached per 0.01° cell (edge cache for 30 days,
+  plus a per-isolate map; fallbacks never). The attribution line is on every
+  boat-log page.
 
 **Trust without the feed:**
 
@@ -2827,8 +2844,8 @@ usual plus the real `/api/vkx/*` handlers over an in-memory R2 bucket
 | `--feed=fixture` | checks uploads against the committed feed fixture instead of teleapi (USA 833, Fri Sep 11 2026 only) |
 | `--fake-finish="USA 833@2026-09-11T13:32:30Z"` | **dev only:** patches the regatta document so J/70 Worlds R7 (no finishes in RaceSense) is listed, for screenshots. Clear localhost's site data afterwards: the patched document sits in Cache Storage. |
 | `--dev-user=<email>` | **dev only:** signs that user in on localhost page loads (a real session row and cookie in the in-memory D1), for the boat-log pages |
-| `--geocode=fixture` | **dev only:** names new boat-log days from the seed venues, else the fallback; never calls Nominatim |
-| `--seed-logs` | **dev only:** seeds a synthetic demo day (`tests/logsSeed.ts`): last Sunday off Annapolis, three J/70 starts with 3–5 boats (USA 833, Second Wind (USA 101), Wild Goose …), built from `tests/fixtures/vkx/ro-trim.vkx` shifted in place and time |
+| `--geocode=fixture` | **dev only:** names boat-log days from the seed venues, else with the real place-name logic over a made-up Nominatim around Fort Lauderdale (`tests/nominatimFixture.ts`); never calls Nominatim |
+| `--seed-logs` | **dev only:** seeds synthetic demo days (`tests/logsSeed.ts`): last Sunday off Annapolis, three J/70 starts with 3–6 boats (USA 833, Second Wind (USA 101), Wild Goose …), and the Saturday before off Fort Lauderdale, two ClubSwan 28 starts; the dev user owns USA 833, Kittiwake (USA 2112) and the name-only Sea Biscuit (for Your logs). Built from `tests/fixtures/vkx/ro-trim.vkx` shifted in place and time |
 
 `npm run dev` alone has no upload routes, so the button shows "uploads
 unavailable". It has no paywall routes either: `/api/auth/me` doesn't answer
