@@ -4,7 +4,7 @@ import { TELEMETRY_RETRY_S, TELEMETRY_UNAVAILABLE_MESSAGE, telemetryUnavailable 
 import type { PaywallEnv } from '../functions/_paywall';
 import { currentDoc, telemetryWindow } from '../src/data/racesense/adapter';
 import { MemD1 } from './d1mem';
-import { EVENT, FakeCache, ORIGIN, beneluxRegatta, giveRegatta, mockUpstream, paywallEnv, resetPaywallCaches, signIn } from './paywallHelpers';
+import { EVENT, FakeCache, ORIGIN, beneluxRegatta, giveRegatta, mockUpstream, paywallEnv, pinClock, resetPaywallCaches, signIn } from './paywallHelpers';
 
 const doc = currentDoc(beneluxRegatta());
 const R1 = telemetryWindow(doc, { division: 'J70', raceNumber: 1 });
@@ -12,6 +12,8 @@ const R2 = telemetryWindow(doc, { division: 'J70', raceNumber: 2 });
 
 let cache: FakeCache;
 let pending: Promise<unknown>[];
+
+pinClock();
 
 /** The Benelux document as usual; teleapi answers `status` (or throws for 'down'). */
 function teleapi(status: number | 'down'): typeof fetch & { tele: number } {
