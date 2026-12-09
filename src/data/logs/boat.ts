@@ -7,7 +7,7 @@
  * Two logs are the same boat when src/data/official/sail.ts gives them the same key (country and number,
  * else the number alone): "USA 833" and "USA-833" are one boat; "833" and "USA 833" are two.
  */
-import { CLASS_LIST, normalizeClass } from '../classes';
+import { CLASS_LIST, classKey } from '../classes';
 import { sailFullKey, sailKey } from '../official/sail';
 import { BOAT_NAME_MAX, BOAT_NAME_RE, SAIL_RE, normalizeBoatName } from '../vkx/validate';
 
@@ -74,9 +74,9 @@ export function checkBoat(rawName: string, rawSail: string): { name: string | nu
   return { name, sail };
 }
 
-/** The class list's own spelling of a class ("j70" → "J/70"), or null when it isn't on the list. */
+/** The class list's own spelling of a class ("j70" → "J/70", "CS28" → "ClubSwan 28"), or null when it isn't on the list. */
 export function knownClass(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  const key = normalizeClass(raw);
-  return CLASS_LIST.find((c) => normalizeClass(c) === key) ?? null;
+  const key = classKey(raw);
+  return CLASS_LIST.find((c) => classKey(c) === key) ?? null;
 }

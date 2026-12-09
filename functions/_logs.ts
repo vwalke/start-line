@@ -21,7 +21,7 @@ import { countRateHit, type D1Like, type UserRow } from './_authDb';
 import { notSameOrigin } from './_auth';
 import { jsonOut, viewerOf, type PaywallEnv } from './_paywall';
 import { MAX_UPLOAD_BYTES, PAYLOAD_TYPE, readCapped, type R2BucketLike } from './_vkx';
-import { placeName, type GeocodeDeps } from './_geocode';
+import { isFallbackPlace, newBudget, placeName, type GeocodeBudget, type GeocodeDeps } from './_geocode';
 import { PayloadError, decodePayloadRaw, gunzip, sha256Hex, type PayloadTrack } from '../src/data/vkx/compact';
 import { logPayloadProblems } from '../src/data/vkx/validate';
 import { MAX_RACES_PER_FILE, fixAt } from '../src/data/logs/detect';
@@ -39,8 +39,13 @@ export interface LogsDeps {
   fetch?: typeof fetch;
   /** Edge cache (caches.default in production) for place names; null to skip. */
   cache?: Cache | null;
-  /** A new day's place name; the default is functions/_geocode.ts placeName. The dev mock's `--geocode=fixture` sets it. */
-  place?: (lat: number, lon: number) => Promise<string>;
+  /**
+   * A day's place name; the default is functions/_geocode.ts placeName (a quick lookup for a new day, a full one with
+   * shore probes for a rename), sharing the upload's call budget. The dev mock's `--geocode=fixture` sets it.
+   */
+  place?: (lat: number, lon: number, o: { rename: boolean }) => Promise<string>;
+  /** Waits between Nominatim calls in a rename; tests advance a fake clock. */
+  sleep?: (ms: number) => Promise<void>;
   /** Race uploads per sailor per Eastern day; null: no limit. */
   dailyLimit?: number | null;
 }
@@ -325,6 +330,7 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
       if (n > (deps.dailyLimit ?? DAILY_UPLOADS)) return fail(429, 'limit', `That's ${deps.dailyLimit ?? DAILY_UPLOADS} races today, the daily limit. Try again tomorrow.`);
     }
 
+    const budget = newBudget(now);
     const gun = h.gunMs;
     const at = fixAt({ n: track.t.length, t: track.t, lat: track.lat, lon: track.lon }, gun);
     const affected = new Set<string>();
@@ -339,14 +345,16 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
 
     const date = easternDay(gun);
     let day = joinDay(await all<DayRow>(db, `SELECT ${DAY_COLS} FROM log_days WHERE day = ?`, date), at);
+    let created: DayRow | null = null;
     if (!day) {
       const c = dayCenter(at);
-      const place = deps.place ? await deps.place(c.lat, c.lon) : (await placeName(c.lat, c.lon, geocodeDeps(ctx, deps))).name;
+      const place = await nameOf(ctx, deps, budget, c.lat, c.lon, false);
       day = { id: newLogId(), day: date, lat: c.lat, lon: c.lon, place, title: null, created_at: now };
       await db
         .prepare('INSERT INTO log_days (id, day, lat, lon, place, title, title_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(day.id, day.day, day.lat, day.lon, day.place, null, null, now, now)
         .run();
+      created = day;
     }
 
     const races = await all<RaceRow>(db, `SELECT ${RACE_COLS} FROM log_races WHERE day_id = ?`, day.id);
@@ -407,6 +415,7 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     affected.add(race.id);
     await recomputeAll(db, affected);
     await dropEmptyFiles(db, touchedFiles);
+    await renameOnUpload(ctx, deps, db, budget, created, day);
     const after = await db.prepare(`SELECT ${RACE_COLS} FROM log_races WHERE id = ?`).bind(race.id).first<RaceRow>();
     return ok({
       dayId: day.id,
@@ -419,7 +428,53 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
   });
 }
 
-const geocodeDeps = (ctx: LogsCtx, deps: LogsDeps): GeocodeDeps => ({ fetch: deps.fetch, now: deps.now, cache: deps.cache ?? null, origin: new URL(ctx.request.url).origin });
+const geocodeDeps = (ctx: LogsCtx, deps: LogsDeps, budget: GeocodeBudget): GeocodeDeps => ({
+  fetch: deps.fetch,
+  now: deps.now,
+  sleep: deps.sleep,
+  cache: deps.cache ?? null,
+  origin: new URL(ctx.request.url).origin,
+  budget,
+});
+
+/** A day's place name: a quick lookup for a new day, the full one (shore probes, waiting its turn) for a rename. */
+const nameOf = async (ctx: LogsCtx, deps: LogsDeps, budget: GeocodeBudget, lat: number, lon: number, rename: boolean): Promise<string> =>
+  deps.place ? deps.place(lat, lon, { rename }) : (await placeName(lat, lon, { ...geocodeDeps(ctx, deps, budget), probe: rename })).name;
+
+/** Older days named by their coordinates an upload looks among: every "Near …" place sorts from 'Near ' to 'Near!'. */
+const OLD_FALLBACK_SCAN = 50;
+
+/**
+ * Days still named by their coordinates (isFallbackPlace: Nominatim was busy or down, or the quick lookup found no
+ * settlement) are named again only here, during an upload and after its response (waitUntil): the day it created,
+ * then at most one older such day (the day it joined if that is one, else one at random, so none is stuck behind
+ * another). Both share the upload's budget (functions/_geocode.ts MAX_UPLOAD_CALLS), and reads never geocode. A
+ * rename that finds only coordinates again keeps the old name; one that finds a name sets it only where the place
+ * is still that fallback, so a good name is never overwritten.
+ */
+async function renameOnUpload(ctx: LogsCtx, deps: LogsDeps, db: D1Like, budget: GeocodeBudget, created: DayRow | null, joined: DayRow): Promise<void> {
+  const rename = async (day: Pick<DayRow, 'id' | 'lat' | 'lon' | 'place'>): Promise<void> => {
+    const name = await nameOf(ctx, deps, budget, day.lat, day.lon, true);
+    if (!name || isFallbackPlace(name)) return;
+    await db.prepare('UPDATE log_days SET place = ?, updated_at = ? WHERE id = ? AND place = ?').bind(name, (deps.now ?? Date.now)(), day.id, day.place).run();
+  };
+  const run = (async () => {
+    try {
+      if (created && isFallbackPlace(created.place)) await rename(created);
+      let old: DayRow | undefined = !created && isFallbackPlace(joined.place) ? joined : undefined;
+      if (!old) {
+        const rows = await all<DayRow>(db, `SELECT ${DAY_COLS} FROM log_days WHERE place >= ? AND place < ? ORDER BY day DESC LIMIT ${OLD_FALLBACK_SCAN}`, 'Near ', 'Near!');
+        const left = rows.filter((d) => d.id !== created?.id && isFallbackPlace(d.place));
+        old = left[Math.floor(Math.random() * left.length)];
+      }
+      if (old) await rename(old);
+    } catch {
+      console.error('[recall logs] rename failed');
+    }
+  })();
+  if (ctx.waitUntil) ctx.waitUntil(run);
+  else await run;
+}
 
 // ---- POST /api/logs/resolve
 
@@ -588,6 +643,59 @@ export async function handleDay(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Resp
       if (listed.length) out.push({ id: r.id, gunMs: r.gun_ms, label: raceLabel(r), fleet: r.fleet, boats: listed });
     }
     return ok({ day: { id: day.id, name: dayName(day), date: day.day, dateLabel: dayLabel(day.day) }, races: out });
+  });
+}
+
+// ---- GET /api/logs/mine
+
+export interface MyFile {
+  fileId: string;
+  /** '' when the uploader gave only the boat's name. */
+  sail: string;
+  /** The boat's name, or null. Label with src/data/logs/boat.ts boatLabel. */
+  name: string | null;
+  boatClass: string | null;
+  /** First upload, ms. */
+  uploadedAt: number;
+  day: { id: string; name: string; date: string; dateLabel: string };
+  /** The starts it's in, by gun, each with its day (one log can run past midnight into another day). */
+  starts: { id: string; dayId: string; gunMs: number; label: string }[];
+}
+
+/** The most logs a sailor's list answers (newest first); `capped` says so when there may be more. */
+export const MINE_MAX = 500;
+
+/** The signed-in sailor's own logs, newest upload first; never another sailor's, and no user id or email in the answer. */
+export async function handleMine(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Response> {
+  return guarded(async () => {
+    const s = await signedIn(ctx, deps, false);
+    if (s instanceof Response) return s;
+    const { db, user } = s;
+    const rows = await all<FileRow>(db, `SELECT ${FILE_COLS} FROM log_files WHERE user_id = ? ORDER BY uploaded_at DESC LIMIT ${MINE_MAX}`, user.id);
+    const files = rows.filter((f) => f.user_id === user.id);
+    const entries = await whereIn<EntryRow>(db, ENTRY_COLS, 'log_entries', 'file_id', files.map((f) => f.id));
+    const races = new Map((await whereIn<RaceRow>(db, RACE_COLS, 'log_races', 'id', entries.map((e) => e.race_id))).map((r) => [r.id, r]));
+    const days = new Map((await whereIn<DayRow>(db, DAY_COLS, 'log_days', 'id', [...races.values()].map((r) => r.day_id))).map((d) => [d.id, d]));
+    const out: MyFile[] = [];
+    for (const f of files) {
+      const es = entries.filter((e) => e.file_id === f.id && days.has(races.get(e.race_id)?.day_id ?? '')).sort((a, b) => a.gun_ms - b.gun_ms);
+      if (!es.length) continue;
+      const day = days.get(f.day_id) ?? days.get(races.get(es[0].race_id)!.day_id)!;
+      out.push({
+        fileId: f.id,
+        sail: f.sail,
+        name: boatNameOf(es[es.length - 1]),
+        boatClass: f.boat_class,
+        uploadedAt: f.uploaded_at,
+        day: { id: day.id, name: dayName(day), date: day.day, dateLabel: dayLabel(day.day) },
+        starts: es.map((e) => {
+          const r = races.get(e.race_id)!;
+          return { id: r.id, dayId: r.day_id, gunMs: r.gun_ms, label: raceLabel(r) };
+        }),
+      });
+    }
+    out.sort((a, b) => b.uploadedAt - a.uploadedAt || (a.fileId < b.fileId ? -1 : 1));
+    return ok({ files: out, capped: rows.length >= MINE_MAX ? MINE_MAX : null });
   });
 }
 

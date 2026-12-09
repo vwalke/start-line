@@ -126,7 +126,7 @@ describe('place names', () => {
   });
 
   it('caches by 0.01° cell: in the isolate and at the edge', async () => {
-    const { f, calls } = nominatim({ village: 'Oxford', 'ISO3166-2-lvl4': 'US-MD', country_code: 'us' });
+    const { f, calls } = nominatim({ town: 'Oxford', 'ISO3166-2-lvl4': 'US-MD', country_code: 'us' });
     const cache = new FakeCache();
     expect((await placeName(38.691, -76.171, { fetch: f, now: () => 0, cache: cache as unknown as Cache })).name).toBe('Oxford, MD');
     expect(await placeName(38.694, -76.172, { fetch: f, now: () => 5_000 })).toEqual({ name: 'Oxford, MD', source: 'memo' });

@@ -5,7 +5,7 @@
  * starts with its breadcrumb under Boat logs. Captions are one line, and the explaining sits in a closed "How to read
  * this" (ui/info.ts).
  */
-import type { DayListItem, DayView, Resolved, Uploaded } from '../../data/logs/api';
+import type { DayListItem, DayView, MyFile, Resolved, Uploaded } from '../../data/logs/api';
 import { dayLabel, easternClock, easternDay, easternZone, startLabel } from '../../data/logs/time';
 import { CLASS_LIST } from '../../data/classes';
 import { boatLabel } from '../../data/logs/boat';
@@ -68,6 +68,7 @@ const headHtml = (title: string, line: string, action = ''): string => `<section
 </section>`;
 
 const uploadBtn = (): string => `<a class="logs-btn" href="${logsPath({ kind: 'upload' })}" data-logs-nav>${ICON.upload}Upload a boat log</a>`;
+const mineBtn = (): string => `<a class="logs-btn-quiet" href="${logsPath({ kind: 'mine' })}" data-logs-nav>Your logs</a>`;
 
 const ABOUT_BULLETS = [
   "Each start comes from the race timer on a boat's Vakaros, so a day fills in as more boats upload.",
@@ -106,7 +107,7 @@ export function daysHtml(o: { days: DayListItem[]; next: string | null; q: strin
         .join('')}</ul>`
     : `<p class="logs-empty">${o.q ? `Nothing matches “${esc(o.q)}”.` : 'No boat logs yet. Upload yours and it starts the first day.'}</p>`;
   return `${homeCrumbsHtml()}
-${headHtml('Boat logs', 'Races sorted by day from sailors’ own Vakaros logs.', uploadBtn())}
+${headHtml('Boat logs', 'Races sorted by day from sailors’ own Vakaros logs.', `<div class="logs-head-acts">${mineBtn()}${uploadBtn()}</div>`)}
 <div class="logs-tools">
   <form class="logs-search" role="search" data-logs="search">
     <label><span class="vh">Search places</span><input type="search" name="q" value="${esc(o.q)}" placeholder="Search places" autocomplete="off" spellcheck="false" /></label>
@@ -153,6 +154,48 @@ ${headHtml(esc(v.day.name), `${esc(dayLabel(v.day.date))}${zone ? ` · times ${z
 <div class="logs-races">${races || '<p class="logs-empty">Every log from this day has been removed.</p>'}</div>
 ${footHtml()}`;
 }
+
+// ---- your logs
+
+export const MINE_TITLE = 'Your logs';
+export const MINE_EMPTY = "You haven't uploaded any logs yet.";
+const MINE_CRUMBS = crumbsHtml([LOGS_CRUMB, { text: MINE_TITLE }]);
+
+/** "Uploaded Sun Dec 6, 4:12 PM EST" */
+export const uploadedLine = (t: number): string => `Uploaded ${dayLabel(easternDay(t))}, ${easternClock(t)} ${easternZone(t)}`;
+
+/** Under a list cut at `n`: "Showing your 500 most recent logs." */
+export const mineCappedLine = (n: number): string => `Showing your ${n.toLocaleString('en-US')} most recent logs.`;
+
+/** Every log the signed-in sailor uploaded, newest first, each with its day, its starts and a Remove; `capped` when the list was cut. */
+export function mineHtml(o: { files: MyFile[]; capped?: number | null; removing?: string | null; error?: string }): string {
+  const rows = o.files
+    .map((f) => {
+      const boat = boatLabel(f);
+      const starts = f.starts
+        .map((r) => `<a class="act-chip logs-mine-start" href="${esc(logsPath({ kind: 'race', dayId: r.dayId, raceId: r.id }))}" data-logs-nav>${esc(r.label)}</a>`)
+        .join('');
+      const busy = o.removing === f.fileId;
+      return `<li>
+  <div class="logs-mine-text">
+    <span class="logs-boat"><strong>${esc(boat)}</strong>${f.boatClass ? ` <span class="logs-class">${esc(f.boatClass)}</span>` : ''}</span>
+    <span class="logs-mine-sub"><a href="${esc(logsPath({ kind: 'day', dayId: f.day.id }))}" data-logs-nav>${esc(f.day.name)}</a> · ${esc(f.day.dateLabel)} · ${plural(f.starts.length, 'start')}</span>
+    <span class="logs-mine-starts">${starts}</span>
+    <span class="logs-by">${esc(uploadedLine(f.uploadedAt))}</span>
+  </div>
+  <button type="button" class="logs-remove logs-btn-quiet" data-logs="remove" data-file="${esc(f.fileId)}" data-boat="${esc(boat)}"${busy ? ' disabled' : ''}>${busy ? 'Removing…' : 'Remove'}</button>
+</li>`;
+    })
+    .join('');
+  return `${MINE_CRUMBS}
+${headHtml(MINE_TITLE, 'Every boat log you’ve uploaded, newest first.', uploadBtn())}
+${o.error ? `<p class="logs-error" role="alert">${esc(o.error)}</p>` : ''}
+${rows ? `<ul class="logs-mine">${rows}</ul>` : `<p class="logs-empty">${esc(MINE_EMPTY)}</p>`}
+${rows && o.capped ? `<p class="logs-mine-capped">${esc(mineCappedLine(o.capped))}</p>` : ''}
+${footHtml()}`;
+}
+
+export const mineLoadingHtml = (): string => loadingHtml(MINE_CRUMBS);
 
 // ---- the upload flow
 
