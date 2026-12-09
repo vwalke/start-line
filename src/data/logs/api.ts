@@ -67,6 +67,12 @@ export class LogsError extends Error {
   }
 }
 
+/** A failed race upload on screen: the server's own sentence, else (an HTML error page, a thrown bug) a plain one. */
+export function uploadErrorText(e: unknown): string {
+  if (e instanceof LogsError && e.code !== 'error') return e.message;
+  return "Something went wrong sending this race. Try again in a minute.";
+}
+
 /** A JSON answer, or a LogsError carrying the server's short reason. */
 async function call<T>(path: string, init: RequestInit = {}, doFetch: typeof fetch = fetch): Promise<T> {
   let res: Response;

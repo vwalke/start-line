@@ -5,6 +5,7 @@
  * no boat name). Nothing outside the window (the dock, the sail out) leaves the phone.
  */
 import { encodePayload, type PayloadHeader } from '../vkx/compact';
+import { payloadPings, payloadTimers } from '../vkx/events';
 import { logSummary, type VkxLog } from '../vkx/parse';
 import { LOG_DIV, LOG_EVENT, LOG_SN, logRaceId } from '../vkx/validate';
 import type { FoundRace } from './detect';
@@ -27,8 +28,8 @@ export function logHeader(log: VkxLog, r: FoundRace, boat: { sail: string; boatC
     sn: LOG_SN,
     sail: boat.sail,
     rateHz: logSummary(log).rateHz,
-    timers: log.timers.filter((e) => e.t >= from && e.t <= to).map((e) => ({ t: e.t, type: e.type, value: e.value })),
-    pings: log.pings.filter((e) => e.t >= from && e.t <= to).map((e) => ({ t: e.t, end: e.end, lat: e.lat, lon: e.lon })),
+    timers: payloadTimers(log.timers, r.gunMs, from, to),
+    pings: payloadPings(log.pings, r.gunMs, from, to),
     declinationRad: decl ? decl.rad : null,
     srcSha256: src.sha256,
     srcBytes: src.bytes,

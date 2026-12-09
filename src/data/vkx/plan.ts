@@ -5,6 +5,7 @@
  */
 import type { TelemetryPage } from '../racesense/types';
 import { encodePayload, type PayloadHeader } from './compact';
+import { payloadPings, payloadTimers } from './events';
 import {
   CHECK_WINDOWS,
   agreement,
@@ -109,8 +110,8 @@ export async function payloadFor(
     sail: boat.sail,
     ...(boat.name ? { name: boat.name } : {}),
     rateHz: logSummary(log).rateHz,
-    timers: log.timers.filter((e) => e.t >= from && e.t <= to).map((e) => ({ t: e.t, type: e.type, value: e.value })),
-    pings: log.pings.filter((e) => e.t >= from && e.t <= to).map((e) => ({ t: e.t, end: e.end, lat: e.lat, lon: e.lon })),
+    timers: payloadTimers(log.timers, c.race.gunMs, from, to),
+    pings: payloadPings(log.pings, c.race.gunMs, from, to),
     declinationRad: decl ? decl.rad : null,
     srcSha256: src.sha256,
     srcBytes: src.bytes,
