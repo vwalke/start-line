@@ -25,6 +25,10 @@ function start(): void {
   const landing = document.getElementById('landing');
   if (route === 'landing') {
     startLanding();
+  } else if (route === 'logs') {
+    if (landing) landing.hidden = true;
+    document.title = 'Boat logs | Recall';
+    void import('./ui/logs/page').then(({ startLogs }) => startLogs());
   } else {
     // One <main> on show: the landing page's is set aside (the digest's is hidden until a race loads).
     if (landing) landing.hidden = true;

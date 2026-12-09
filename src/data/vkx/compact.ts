@@ -73,6 +73,17 @@ export interface PayloadHeader {
   /** SHA-256 (hex) of the whole source .vkx file, and its size. */
   srcSha256: string;
   srcBytes: number;
+  /**
+   * 'log': a boat-log upload without the feed (/api/logs, src/data/logs/payload.ts). Its ids are fixed
+   * placeholders (event LOG_EVENT, div LOG_DIV, race = the gun as YYYYMMDDHHMM UTC, sn 0), `name` is
+   * absent, and the fields below are set. Absent on feed-matched uploads (/api/vkx).
+   */
+  kind?: 'log';
+  /** The class the uploader picked (src/data/classes.ts), if any. */
+  boatClass?: string;
+  /** The race's end as found in the log (RACE_END, else estimated). */
+  endMs?: number;
+  estimatedEnd?: boolean;
 }
 
 /** A decoded payload: the header and the samples, in app units (degrees, knots). */

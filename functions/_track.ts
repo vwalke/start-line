@@ -132,7 +132,13 @@ const opt = (v: unknown, re: RegExp): string | null => (v === undefined ? '' : t
 const int = (v: unknown, min: number, max: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null);
 
 /** A known path, or 'other' (never the raw string: the page only ever sends its own). */
-const pathOf = (p: string): string => ((TRACK_PATHS as readonly string[]).includes(p) ? p : 'other');
+const pathOf = (p: string): string => {
+  const known = (TRACK_PATHS as readonly string[]).includes(p);
+  if (known) return p;
+  if (/^\/regattas\/logs\/[A-Za-z0-9]{10}\/?$/.test(p)) return '/regattas/logs/day';
+  if (/^\/regattas\/logs\/[A-Za-z0-9]{10}\/[A-Za-z0-9]{10}\/?$/.test(p)) return '/regattas/logs/race';
+  return 'other';
+};
 
 /** The data points for a batch, or null if any part of it is wrong. */
 export function trackPoints(body: unknown, country = ''): TrackPoint[] | null {

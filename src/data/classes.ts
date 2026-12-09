@@ -45,6 +45,32 @@ const ALIASES: Record<string, string> = {
 /** "J/70", "J70", "j-70" → "j70". */
 export const normalizeClass = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
+/**
+ * The classes a sailor can pick for a boat log (src/data/logs/boat.ts), as the class writes its name:
+ * every class Recall knows the dimensions or the kite of. Each normalizes to its DIMS / KITES key.
+ */
+export const CLASS_LIST: readonly string[] = [
+  'Cape 31',
+  'Dragon',
+  'Etchells',
+  'IC37',
+  'ILCA 4',
+  'ILCA 6',
+  'ILCA 7',
+  'J/22',
+  'J/24',
+  'J/70',
+  'J/80',
+  'J/88',
+  'J/105',
+  'J/111',
+  'Melges 20',
+  'Melges 24',
+  'Star',
+  'Viper 640',
+  'VX One',
+];
+
 /** Class dimensions, or null for an unknown class. */
 export function classDims(name: string): ClassDims | null {
   const key = normalizeClass(name);

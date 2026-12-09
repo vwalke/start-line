@@ -67,8 +67,23 @@ export const TRACK_EVENTS = [
 ] as const;
 export type TrackEvent = (typeof TRACK_EVENTS)[number];
 
-/** The paths the app shows (src/ui/nav.ts) and the landing page's; anything else is stored as 'other'. */
-export const TRACK_PATHS = ['/', '/regattas', '/regattas/start', '/regattas/race', '/regattas/coach', '/regattas/report'] as const;
+/**
+ * The paths the app shows (src/ui/nav.ts) and the landing page's; anything else is stored as 'other'. The boat-log
+ * pages' ids are dropped first (functions/_track.ts): `/regattas/logs/<day>` is stored as '/regattas/logs/day', and
+ * `/regattas/logs/<day>/<race>` as '/regattas/logs/race'.
+ */
+export const TRACK_PATHS = [
+  '/',
+  '/regattas',
+  '/regattas/start',
+  '/regattas/race',
+  '/regattas/coach',
+  '/regattas/report',
+  '/regattas/logs',
+  '/regattas/logs/upload',
+  '/regattas/logs/day',
+  '/regattas/logs/race',
+] as const;
 
 export const DEVICES = ['mobile', 'tablet', 'desktop'] as const;
 export type Device = (typeof DEVICES)[number];

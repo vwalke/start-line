@@ -1,0 +1,161 @@
+/**
+ * The boat-log pages (`/regattas/logs` and below, src/ui/logs/paths.ts): a page of their own, loaded instead of the
+ * race app. Signed out, a short card with the account sheet's sign-in and nothing fetched; signed in, the days, a
+ * day's starts, one start's replay, or the upload flow. Moves between them push history entries; back and forward
+ * re-render from the path.
+ */
+import { createPaywall } from '../paywall';
+import { deleteFile, getDay, listDays, LogsError, type DayListItem } from '../../data/logs/api';
+import { parseLogsPath, logsPath, type LogsView } from './paths';
+import { dayHtml, daysHtml, signedOutHtml } from './views';
+import { startUpload, type UploadFlow } from './upload';
+import { startReplay, type Replay } from './replay';
+import { esc } from '../format';
+
+export function startLogs(): void {
+  const root = document.getElementById('logs');
+  if (!root) return;
+  root.hidden = false;
+  let signedIn = false;
+  let canSignIn = false;
+  let gen = 0;
+  let child: UploadFlow | Replay | null = null;
+  let days: { list: DayListItem[]; next: string | null; q: string } | null = null;
+
+  const paywall = createPaywall({
+    onChange: () => void syncMe(),
+    notice: () => undefined,
+    eventTitle: () => '',
+  });
+
+  const errorHtml = (e: unknown): string =>
+    `<section class="card logs-card"><h2>Couldn't load boat logs</h2><p>${esc(e instanceof LogsError ? e.message : 'Something went wrong. Try again in a minute.')}</p><p><a href="${logsPath({ kind: 'days' })}" data-logs-nav>Back to boat logs</a></p></section>`;
+
+  async function show(view: LogsView): Promise<void> {
+    const my = ++gen;
+    child?.destroy();
+    child = null;
+    if (!signedIn) {
+      root!.innerHTML = signedOutHtml(canSignIn);
+      return;
+    }
+    try {
+      if (view.kind === 'upload') {
+        child = startUpload(root!);
+        return;
+      }
+      if (view.kind === 'days') {
+        const q = new URLSearchParams(location.search).get('q')?.trim() ?? '';
+        if (!days || days.q !== q) {
+          root!.innerHTML = '<p class="logs-muted" role="status">Loading…</p>';
+          const got = await listDays({ q });
+          if (my !== gen) return;
+          days = { list: got.days, next: got.next, q };
+        }
+        root!.innerHTML = daysHtml({ days: days.list, next: days.next, q });
+        return;
+      }
+      root!.innerHTML = '<p class="logs-muted" role="status">Loading…</p>';
+      const day = await getDay(view.dayId);
+      if (my !== gen) return;
+      if (view.kind === 'day') {
+        root!.innerHTML = dayHtml(day);
+        document.title = `${day.day.name} · ${day.day.dateLabel} | Boat logs | Recall`;
+      } else {
+        child = startReplay(root!, day, view.raceId);
+        const r = day.races.find((x) => x.id === view.raceId);
+        document.title = `${r ? `${r.label} · ` : ''}${day.day.name} | Boat logs | Recall`;
+      }
+    } catch (e) {
+      if (my !== gen) return;
+      if (e instanceof LogsError && e.code === 'signin') {
+        signedIn = false;
+        root!.innerHTML = signedOutHtml(canSignIn);
+        return;
+      }
+      root!.innerHTML = errorHtml(e);
+    }
+  }
+
+  const go = (path: string, push = true): void => {
+    const u = new URL(path, location.href);
+    if (push && `${u.pathname}${u.search}` !== `${location.pathname}${location.search}`) history.pushState(null, '', `${u.pathname}${u.search}`);
+    document.title = 'Boat logs | Recall';
+    void show(parseLogsPath(u.pathname));
+    scrollTo(0, 0);
+  };
+
+  async function syncMe(): Promise<void> {
+    const me = paywall.me();
+    canSignIn = me.paywall;
+    const now = me.paywall && !!me.user;
+    if (now !== signedIn || !root!.innerHTML) {
+      signedIn = now;
+      days = null;
+      await show(parseLogsPath(location.pathname));
+    }
+  }
+
+  root.addEventListener('click', (ev) => {
+    const t = ev.target as HTMLElement;
+    const a = t.closest<HTMLAnchorElement>('a[data-logs-nav]');
+    if (a && !(ev as MouseEvent).metaKey && !(ev as MouseEvent).ctrlKey && !(ev as MouseEvent).shiftKey && (ev as MouseEvent).button === 0) {
+      ev.preventDefault();
+      go(a.getAttribute('href') ?? logsPath({ kind: 'days' }));
+      return;
+    }
+    const b = t.closest<HTMLButtonElement>('button[data-logs]');
+    if (!b) return;
+    if (b.dataset.logs === 'signin') paywall.signIn(location.pathname);
+    else if (b.dataset.logs === 'more' && days) void more(b.dataset.before ?? '');
+    else if (b.dataset.logs === 'remove') void remove(b.dataset.file ?? '', b.dataset.sail ?? '');
+  });
+  root.addEventListener('submit', (ev) => {
+    const f = ev.target as HTMLFormElement;
+    if (f.dataset.logs !== 'search') return;
+    ev.preventDefault();
+    const q = (new FormData(f).get('q') ?? '').toString().trim();
+    go(q ? `${logsPath({ kind: 'days' })}?q=${encodeURIComponent(q)}` : logsPath({ kind: 'days' }));
+  });
+  addEventListener('popstate', () => {
+    document.title = 'Boat logs | Recall';
+    void show(parseLogsPath(location.pathname));
+  });
+
+  async function more(before: string): Promise<void> {
+    if (!days || !before) return;
+    const cur = days;
+    root!.innerHTML = daysHtml({ days: cur.list, next: cur.next, q: cur.q, loadingMore: true });
+    try {
+      const got = await listDays({ q: cur.q, before });
+      if (days !== cur) return;
+      days = { list: [...cur.list, ...got.days], next: got.next, q: cur.q };
+    } catch {
+      /* keep what is shown; the button comes back */
+    }
+    if (parseLogsPath(location.pathname).kind === 'days' && days) root!.innerHTML = daysHtml({ days: days.list, next: days.next, q: days.q });
+  }
+
+  async function remove(fileId: string, sail: string): Promise<void> {
+    const view = parseLogsPath(location.pathname);
+    if (view.kind !== 'day' || !fileId) return;
+    if (!confirm(`Remove your log of ${sail}? It comes out of every start it's in.`)) return;
+    try {
+      const before = await getDay(view.dayId);
+      root!.innerHTML = dayHtml(before, fileId);
+      await deleteFile(fileId);
+      days = null;
+      const after = await getDay(view.dayId).catch(() => null);
+      if (after && after.races.length) root!.innerHTML = dayHtml(after);
+      else go(logsPath({ kind: 'days' }));
+    } catch (e) {
+      root!.innerHTML = errorHtml(e);
+    }
+  }
+
+  root.innerHTML = '<p class="logs-muted" role="status">Loading…</p>';
+  void paywall.ready.then(() => {
+    root.innerHTML = '';
+    void syncMe();
+  });
+}

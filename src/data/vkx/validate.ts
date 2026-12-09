@@ -66,21 +66,64 @@ export function payloadProblems(p: PayloadTrack, now = Date.now()): string[] {
   if (!Number.isInteger(h.sn) || h.sn < 1 || h.sn > 0xffffffff) out.push('bad device serial');
   if (typeof h.sail !== 'string' || !SAIL_RE.test(h.sail)) out.push('bad sail number');
   if (h.name != null && (typeof h.name !== 'string' || h.name.length > 64)) out.push('bad boat name');
+  commonHeaderProblems(h, out);
+  if (out.length) return out;
+  return sampleProblems(p, { latestMs: now + 86_400_000, gunFromMs: p.t[0] - 3_600_000 });
+}
+
+function commonHeaderProblems(h: PayloadTrack['header'], out: string[]): void {
   if (typeof h.srcSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(h.srcSha256)) out.push('bad source hash');
   if (!Number.isFinite(h.srcBytes) || h.srcBytes < 0) out.push('bad source size');
   if (!(h.rateHz > 0 && h.rateHz <= MAX_RATE_HZ)) out.push('bad logging rate');
-  if (out.length) return out;
+}
 
+/** The placeholder ids of a boat-log upload without the feed (PayloadHeader.kind 'log'). */
+export const LOG_EVENT = 'boatlog';
+export const LOG_DIV = 'log';
+export const LOG_SN = 0;
+/** A boat log may run this far past the server's clock (a phone or a device a little ahead). */
+export const LOG_CLOCK_SLACK_MS = 10 * 60_000;
+/** A log payload's race id: its gun as YYYYMMDDHHMM (UTC). */
+export const logRaceId = (gunMs: number): string => new Date(gunMs).toISOString().slice(0, 16).replace(/\D/g, '');
+/** The class field: as the class list writes names ("J/70", "ILCA 6", "Melges 24"). */
+export const CLASS_NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} /.-]{0,31}$/u;
+
+/**
+ * Problems with a boat-log payload (kind 'log', /api/logs): the placeholder ids, no boat name, a sail,
+ * then the same sample checks as a feed-matched upload, except that nothing may be dated more than
+ * LOG_CLOCK_SLACK_MS past `now` and the gun must lie inside the samples.
+ */
+export function logPayloadProblems(p: PayloadTrack, now = Date.now()): string[] {
+  const h = p.header;
+  const out: string[] = [];
+  if (h.kind !== 'log' || h.event !== LOG_EVENT || h.div !== LOG_DIV || h.sn !== LOG_SN) out.push('not a boat-log payload');
+  if (!Number.isFinite(h.gunMs) || h.race !== logRaceId(h.gunMs)) out.push('bad race id');
+  if (h.name !== undefined) out.push('boat names are not stored');
+  if (typeof h.sail !== 'string' || !SAIL_RE.test(h.sail) || !/\d/.test(h.sail)) out.push('bad sail number');
+  if (h.boatClass !== undefined && (typeof h.boatClass !== 'string' || !CLASS_NAME_RE.test(h.boatClass))) out.push('bad class');
+  if (!(Number.isFinite(h.endMs) && h.endMs! >= h.gunMs && h.endMs! - h.gunMs <= MAX_SPAN_MS)) out.push('bad race end');
+  if (h.estimatedEnd !== undefined && typeof h.estimatedEnd !== 'boolean') out.push('bad race end');
+  commonHeaderProblems(h, out);
+  if (out.length) return out;
+  const late = p.t[p.t.length - 1] > now + LOG_CLOCK_SLACK_MS || h.gunMs > now + LOG_CLOCK_SLACK_MS;
+  if (late) return ['dated in the future'];
+  return sampleProblems(p, { latestMs: now + LOG_CLOCK_SLACK_MS, gunFromMs: p.t[0] });
+}
+
+/** The checks on the samples themselves, shared by both kinds of upload. */
+function sampleProblems(p: PayloadTrack, o: { latestMs: number; gunFromMs: number }): string[] {
+  const h = p.header;
+  const out: string[] = [];
   const n = p.t.length;
   if (n !== h.n) out.push('sample count differs from the header');
   const t0 = p.t[0];
   const t1 = p.t[n - 1];
   if (t0 !== h.t0 || t1 !== h.t1) out.push('time span differs from the header');
-  if (t0 < EARLIEST_MS || t1 > now + 86_400_000) out.push('timestamps out of range');
+  if (t0 < EARLIEST_MS || t1 > o.latestMs) out.push('timestamps out of range');
   const span = t1 - t0;
   if (span < MIN_SPAN_MS) out.push('too short to be a race');
   if (span > MAX_SPAN_MS) out.push('longer than any race window');
-  if (!(h.gunMs >= t0 - 3_600_000 && h.gunMs <= t1)) out.push('the gun is not inside the window');
+  if (!(h.gunMs >= o.gunFromMs && h.gunMs <= t1)) out.push('the gun is not inside the window');
   if (out.length) return out;
 
   let jumps = 0;
