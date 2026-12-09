@@ -1967,27 +1967,40 @@ html:not([data-route='logs']) #logs { display: none; }
 }
 @keyframes logs-pulse { from { opacity: 0.35; } }
 
-.logs-replay-card { padding-bottom: 6px; }
-.logs-plot { min-height: 240px; margin: 0 calc(-1 * var(--card-pad-x)); }
-.logs-plot > p { padding: 0 var(--card-pad-x); }
-.logs-svg { display: block; width: 100%; height: auto; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
-.logs-trk { fill: none; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; opacity: 0.7; }
-.logs-hull { stroke: var(--surface); stroke-width: 1; }
-.logs-label { font-size: 12px; font-weight: 700; fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
-.logs-north path { fill: var(--ink-2); }
-.logs-north text { font-size: 10px; font-weight: 700; fill: var(--ink-2); }
-.logs-scrub { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 10px 0 4px; }
-.logs-scrub[hidden] { display: none; }
-.logs-play { min-width: 72px; min-height: 36px; justify-content: center; }
-.logs-range { width: 100%; min-height: 36px; accent-color: var(--accent); }
-.logs-time { grid-column: 1 / -1; margin: 0; font-size: 0.88rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.logs-readout { list-style: none; margin: 6px 0 0; padding: 0; font-size: 0.9rem; }
-.logs-readout li { display: grid; grid-template-columns: 12px minmax(64px, 1fr) 70px 70px minmax(0, 1.6fr); align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
-.logs-readout .logs-readout-head { border-top: 0; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink-3); }
-.logs-num { text-align: right; }
-.logs-pos { color: var(--ink-2); font-size: 0.82rem; }
-@media (max-width: 600px) {
-  .logs-readout li { grid-template-columns: 12px minmax(0, 1fr) 64px 56px; }
-  .logs-pos { grid-column: 2 / -1; }
-  .logs-readout-head .logs-pos { display: none; }
+/* A start's race view (ui/logs/replay.ts): the full race view's cards, charts and tables on the boats' logs. */
+.logs-race-view .card + .card, .logs-race-view .logs-pick + .card { margin-top: 18px; }
+.logs-pick-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.logs-pick-boat { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.logs-pick-boat .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.logs-pick-boat .bname { font-weight: 400; color: var(--ink-2); }
+@media (pointer: coarse) {
+  .logs-pick-boat { min-height: 44px; }
 }
+.logs-map { overflow: hidden; margin: 0 calc(-1 * var(--card-pad-x)); }
+.logs-race-view .map-tools { margin-bottom: 6px; }
+.logs-race-view .scrub-lbl { min-width: 15em; }
+/* No Fin column in a log's tables (no places): the boat column pins at the left edge. */
+.logs-table .metrics .sticky1 { left: 0; }
+.logs-table .metrics.ranked .sticky1 { left: var(--rank-w); }
+table.logs-now { margin-top: 8px; }
+/* The readout scrolls sideways on its own; on a phone its last column clears the chat button over the card's corner. */
+.logs-now-wrap { overflow-x: auto; }
+@media (max-width: 600px) {
+  .logs-now th:last-child, .logs-now td:last-child { padding-right: 64px; }
+}
+.logs-now td.boat { font-weight: 700; }
+/* The telemetry chart: drawn at the card's width, as Start Speed Control. */
+.logs-tele-wrap { margin-top: 6px; }
+svg.chart.logs-tele { max-height: none; touch-action: pan-y; cursor: crosshair; }
+svg.logs-tele .tl-band { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
+svg.logs-tele .tl-grid { stroke: var(--rule); stroke-width: 1; }
+svg.logs-tele .tl-grid.zero { stroke: var(--ink-3); }
+svg.logs-tele .tl-axis, svg.logs-tele .tl-unit, svg.logs-tele .tl-leg { fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+svg.logs-tele .tl-leg { font-weight: 600; }
+svg.logs-tele .tl-gun { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg.logs-tele .tl-line { fill: none; stroke-linejoin: round; stroke-linecap: round; opacity: 0.9; cursor: pointer; }
+svg.logs-tele .tl-line.dim { opacity: 0.2; }
+svg.logs-tele .tl-line.on { opacity: 1; }
+svg.logs-tele .tl-turn { stroke: var(--ink-2); stroke-width: 1.5; }
+svg.logs-tele .tl-turn.gybe { stroke: var(--accent); }
+svg.logs-tele .tl-cursor { stroke: var(--accent); stroke-width: 1.5; pointer-events: none; }

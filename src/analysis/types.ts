@@ -379,6 +379,8 @@ export interface RaceAnalysis {
      * data/live.ts raceLive): a boat with no finish and no code is racing, not a DNF.
      */
     inProgress?: boolean;
+    /** How long before the gun the map's scrubber opens, when not MAP_PRE_MS (AnalyzeOptions.mapPreMs). */
+    mapPreMs?: number;
   };
   line: LineInfo;
   finishLine: { left: Vec; right: Vec } | null;

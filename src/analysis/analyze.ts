@@ -168,6 +168,8 @@ export interface AnalyzeOptions {
   noBentMarks?: boolean;
   /** The race is still being sailed (worker.ts): each boat's track is drawn to its newest fix, its open leg included. */
   inProgress?: boolean;
+  /** How long before the gun the map's scrubber opens, ms (default MAP_PRE_MS; boat logs open it earlier: ui/logs/replay.ts). */
+  mapPreMs?: number;
 }
 
 const tagOf = (b: Boat): string => (b.name && b.name !== `#${b.sail}` ? `#${b.sail} (${b.name})` : `#${b.sail}`);
@@ -193,6 +195,7 @@ export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAna
     });
   const data: RaceData = { ...input, boats: competitors };
   const gun = data.gunMs;
+  const mapPreMs = opts.mapPreMs ?? MAP_PRE_MS;
   const sl = data.startLine;
   const proj = raceProjection(data);
   const L = proj.toXY(sl.left.lat, sl.left.lon);
@@ -755,7 +758,7 @@ export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAna
       });
     }
     // The map's scrubber opens before the gun: every fix from MAP_PRE_MS before it to where the segments take over.
-    const [p0, p1] = rangeIdx(tr.t, gun - MAP_PRE_MS, segments[0]?.t[0] ?? gun);
+    const [p0, p1] = rangeIdx(tr.t, gun - mapPreMs, segments[0]?.t[0] ?? gun);
     const pre: TrackSegment = {
       leg: PRE_LEG,
       x: Float32Array.from(tr.x.subarray(p0, p1)),
@@ -777,7 +780,7 @@ export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAna
       segments,
       pre,
       // Display only: the feed's own holes, so the maps judge gaps on its fixes, not the thinned segments.
-      holes: rawHoles(tr.t, tr.x, tr.y, sogSm, gun - MAP_PRE_MS),
+      holes: rawHoles(tr.t, tr.x, tr.y, sogSm, gun - mapPreMs),
       ...(finish ? { finish } : {}),
     };
     return { result, drawing };
@@ -910,6 +913,7 @@ export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAna
       eventId: data.source.eventId,
       ...(data.results ? { results: data.results } : {}),
       ...(opts.inProgress ? { inProgress: true } : {}),
+      ...(opts.mapPreMs != null ? { mapPreMs } : {}),
     },
     line,
     finishLine,

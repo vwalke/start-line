@@ -20,7 +20,7 @@ export interface ScrubWindow {
   t1: number;
 }
 
-/** MAP_PRE_MS before the gun to the last drawn fix of any racing boat (the last finisher, or the end of the tracks). */
+/** MAP_PRE_MS (or the race's own `meta.mapPreMs`) before the gun to the last drawn fix of any racing boat (the last finisher, or the end of the tracks). */
 export function scrubWindow(a: Pick<RaceAnalysis, 'drawings' | 'meta'>): ScrubWindow {
   const gun = a.meta.gunMs;
   let end = gun;
@@ -28,7 +28,7 @@ export function scrubWindow(a: Pick<RaceAnalysis, 'drawings' | 'meta'>): ScrubWi
     const s = d.segments.at(-1);
     if (s?.t.length) end = Math.max(end, s.t[s.t.length - 1]);
   }
-  return { t0: gun - MAP_PRE_MS, t1: end };
+  return { t0: gun - (a.meta.mapPreMs ?? MAP_PRE_MS), t1: end };
 }
 
 export const clampTime = (t: number, w: ScrubWindow): number => Math.min(w.t1, Math.max(w.t0, t));
