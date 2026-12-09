@@ -13,7 +13,7 @@ import { makeTwdAt, windPoints } from '../../analysis/wind';
 import type { RaceAnalysis } from '../../analysis/types';
 import type { RaceData } from '../../data/types';
 import { boatColor } from '../charts';
-import { esc } from '../format';
+import { boatLabel, esc } from '../format';
 import type { KeyLine } from '../info';
 import { readout, type ReadoutRow } from './raceView';
 
@@ -34,7 +34,8 @@ const SMOOTH_HALF = 2;
 
 export interface TeleBoat {
   id: string;
-  sail: string;
+  /** The boat's whole label ("Rhumb Line (USA 833)"). */
+  label: string;
   /** One value per sample time; per metric. */
   v: Record<TeleMetric, Float32Array>;
   turns: Manoeuvre[];
@@ -88,7 +89,7 @@ export function teleSeries(a: RaceAnalysis, data: Pick<RaceData, 'boats' | 'star
     const turns = tr && end > a.meta.gunMs ? detectManoeuvres(tr, twdAt, a.meta.gunMs, end, { headingSource: r.headingSource }) : [];
     return {
       id: r.id,
-      sail: r.sail,
+      label: boatLabel(r, r.id),
       v: {
         sog: smooth(pick((x) => x.sogKn), SMOOTH_HALF),
         vmg: smooth(pick((x) => x.vmgKn), SMOOTH_HALF),
@@ -163,6 +164,9 @@ function yRange(metric: TeleMetric, boats: readonly TeleBoat[]): [number, number
   return [Math.floor(lo / step) * step, Math.ceil(hi / step) * step];
 }
 
+/** The time axis's steps, minutes. */
+const TIME_TICKS_MIN = [1, 2, 5, 10, 15, 30, 60];
+
 /** "−3:00", "0:00", "+12:00": minutes from the gun. */
 const fromGunLabel = (ms: number): string => {
   const m = Math.round(ms / 60_000);
@@ -200,7 +204,9 @@ export function teleChart(a: RaceAnalysis, s: TeleSeries, metric: TeleMetric, hi
     parts.push(`<text class="tl-axis" x="${L.padL - 5}" y="${r1(y(v) + fs * 0.35)}" font-size="${fs}" text-anchor="end">${Number.isInteger(v) ? v : v.toFixed(1)}</text>`);
   }
   const span = s.t1 - s.t0;
-  const tick = span > 50 * 60_000 ? 10 * 60_000 : span > 20 * 60_000 ? 5 * 60_000 : 60_000;
+  // The shortest whole-minute step whose labels ("−5:00") stay apart at this width.
+  const pxPerMs = (L.W - L.padL - L.padR) / (span || 1);
+  const tick = (TIME_TICKS_MIN.find((m) => m * 60_000 * pxPerMs >= fs * 4.5) ?? TIME_TICKS_MIN[TIME_TICKS_MIN.length - 1]) * 60_000;
   const gun = a.meta.gunMs;
   for (let k = Math.ceil((s.t0 - gun) / tick); gun + k * tick <= s.t1; k++) {
     const x = r1(L.x(gun + k * tick));
@@ -233,7 +239,7 @@ export function teleChart(a: RaceAnalysis, s: TeleSeries, metric: TeleMetric, hi
     }
     const on = sel === b.id;
     const cls = `tl-line${sel ? (on ? ' on' : ' dim') : ''}`;
-    parts.push(`<path class="${cls}" d="${d}" stroke="${col}" stroke-width="${on ? 2.4 : 1.5}" data-id="${esc(b.id)}"><title>${esc(b.sail)}</title></path>`);
+    parts.push(`<path class="${cls}" d="${d}" stroke="${col}" stroke-width="${on ? 2.4 : 1.5}" data-id="${esc(b.id)}"><title>${esc(b.label)}</title></path>`);
   }
   // The picked (or only) boat's tacks and gybes along the foot.
   const turnsOf = s.boats.find((b) => b.id === sel) ?? (s.boats.length === 1 ? s.boats[0] : null);
@@ -246,7 +252,7 @@ export function teleChart(a: RaceAnalysis, s: TeleSeries, metric: TeleMetric, hi
   const cx = r1(L.x(Math.min(s.t1, Math.max(s.t0, t))));
   parts.push(`<line class="tl-cursor" x1="${cx}" x2="${cx}" y1="${L.padT - 2}" y2="${L.H - L.padB}"/>`);
   const label = TELE_METRICS.find((m) => m.id === metric)!.label;
-  const aria = `${label} of ${s.boats.length === 1 ? s.boats[0].sail : `${s.boats.length} boats`} over the race, from the boat logs`;
+  const aria = `${label} of ${s.boats.length === 1 ? s.boats[0].label : `${s.boats.length} boats`} over the race, from the boat logs`;
   return `<svg viewBox="0 0 ${L.W} ${L.H}" width="${L.W}" height="${L.H}" class="chart logs-tele" role="img" aria-label="${esc(aria)}">${parts.join('')}</svg>`;
 }
 
@@ -268,7 +274,7 @@ export function teleKey(metric: TeleMetric, s: Pick<TeleSeries, 'boats'>, highli
   const one = s.boats.length === 1 ? s.boats[0] : (s.boats.find((b) => b.id === highlight) ?? null);
   const tacks = one ? one.turns.filter((m) => m.kind === 'tack').length : 0;
   const gybes = one ? one.turns.filter((m) => m.kind === 'gybe').length : 0;
-  const chips = one ? [{ text: `${one.sail}: ${tacks} ${tacks === 1 ? 'tack' : 'tacks'} · ${gybes} ${gybes === 1 ? 'gybe' : 'gybes'}` }] : [];
+  const chips = one ? [{ text: `${one.label}: ${tacks} ${tacks === 1 ? 'tack' : 'tacks'} · ${gybes} ${gybes === 1 ? 'gybe' : 'gybes'}` }] : [];
   const what: Record<TeleMetric, string> = {
     sog: 'Speed over ground from the log, a 10 s mean.',
     vmg: 'VMG: speed made good up the wind before the start and on beats, down it on runs, toward the next mark on a reach; against the estimated wind.',

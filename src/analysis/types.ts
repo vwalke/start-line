@@ -151,6 +151,8 @@ export interface BoatResult {
   id: string;
   sail: string;
   name: string;
+  /** A boat log's: `name` is its whole label (data/types.ts Boat.labeled). */
+  labeled?: true;
   /** Stable colour slot (by sail order), independent of result; -1 when set aside as not racing. */
   colorSlot: number;
   /**

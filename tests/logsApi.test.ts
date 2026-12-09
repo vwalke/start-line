@@ -237,6 +237,20 @@ describe('upload plausibility', () => {
     expect((await refusal(await custom({ gunMs: GUN - 30 * MIN, race: '202606061725', endMs: GUN }))).problems).toContain('the gun is not inside the window');
   });
 
+  it('tidies a boat name before checking it, as the review form does, and takes ( ) and :', async () => {
+    const r = rig();
+    const { cookie } = await signIn(r.db, 'a@gmail.com', NOW);
+    // 40 characters once tidied, 46 as sent.
+    const padded = `  ${'Rhumb   Line'.padEnd(42, 'x')}  `;
+    const one = await upload(r, cookie, oneRaceLog(GUN, { endAfter: 45 }), { sail: '', name: padded });
+    expect(one.status).toBe(200);
+    const two = await upload(r, cookie, oneRaceLog(GUN + 60 * MIN, { endAfter: 45 }), { sail: 'USA 833', name: 'Rhumb Line (II): Too' }, src(), { now: () => NOW + 1_000 });
+    expect(two.status).toBe(200);
+    expect(r.db.rows('log_entries').map((e) => JSON.parse(e.flags as string).boatName).sort()).toEqual(['Rhumb Line (II): Too', `Rhumb Line${'x'.repeat(30)}`]);
+    expect((await refusal(await custom({ name: '  <b>x</b>  ' }))).problems).toContain('bad boat name');
+    expect((await refusal(await custom({ sail: '', name: '   ' }))).problems).toContain('no boat name or sail number');
+  });
+
   it('422 for a class not on the list', async () => {
     expect((await refusal(await custom({ boatClass: 'Optimist' }))).code).toBe('class');
   });
@@ -294,6 +308,27 @@ describe('duplicates, replace and the daily limit', () => {
     expect(day.races[0].boats.map((x) => [x.sail, x.mine, x.second])).toEqual([
       ['USA 833', false, false],
       ['USA 833', true, true],
+    ]);
+  });
+
+  it("a sailor's name-only log gives way to their later log of the same name with a sail number; another name or another sailor's log stays", async () => {
+    const r = rig();
+    const a = await signIn(r.db, 'a@gmail.com', NOW);
+    const b = await signIn(r.db, 'b@yahoo.com', NOW + 1);
+    const first = await body(await upload(r, a.cookie, oneRaceLog(GUN, { endAfter: 45 }), { sail: '', name: 'Rhumb Line' }));
+    await upload(r, a.cookie, oneRaceLog(GUN + 500, { endAfter: 45 }), { sail: '', name: 'Kestrel' }, src(), { now: () => NOW + 2_000 });
+    await upload(r, b.cookie, oneRaceLog(GUN + 1_500, { endAfter: 45 }), { sail: '', name: 'Rhumb Line' }, src(), { now: () => NOW + 3_000 });
+    const later = await body(await upload(r, a.cookie, oneRaceLog(GUN + 1_000, { endAfter: 46 }), { sail: 'USA 833', name: 'rhumb  line' }, src(), { now: () => NOW + 5_000 }));
+    expect(later.raceId).toBe(first.raceId);
+    expect(later.replaced).toBe(1);
+    expect(r.db.rows('log_files').map((f) => f.id)).not.toContain(first.fileId);
+    const day = (await body(await handleDay(r.ctx(getReq(`/day/${first.dayId}`, a.cookie), first.dayId as string), r.deps))) as {
+      races: { boats: { sail: string; name: string | null; mine: boolean }[] }[];
+    };
+    expect(day.races[0].boats.map((x) => [x.sail, x.name, x.mine]).sort()).toEqual([
+      ['', 'Kestrel', true],
+      ['', 'Rhumb Line', false],
+      ['USA 833', 'rhumb line', true],
     ]);
   });
 

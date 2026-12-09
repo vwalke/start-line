@@ -12,7 +12,7 @@ import { UNOFFICIAL_PLACE_TIP, codeShort, codeWords, isTracker, noFinishYet } fr
 import type { BoatResult, KindSummary, LegKind, LegResult, RaceAnalysis, StartResult } from '../analysis/types';
 import { shownLateS, startNotes } from '../analysis/validity';
 import { boatColor, pickedExcluded } from './charts';
-import { duration, esc, f0, f1, f2, fM, localTime, ordinal, pct, twaLabel } from './format';
+import { boatLabel, duration, esc, f0, f1, f2, fM, localTime, ordinal, pct, twaLabel } from './format';
 import { capHtml, infoHtml, warnChip, type Chip, type KeyLine } from './info';
 import { windChip } from './startLine';
 import { gateSides } from '../analysis/coach/gateSides';
@@ -187,7 +187,7 @@ export const heelNote = (a: RaceAnalysis, which: TableId): string =>
       ? 'Heel: leeward heel (+) at the gun, from the fix within 2 s.'
       : 'Heel: leeward heel (+), time-weighted, turns left out.';
 
-const tag = (b: BoatResult): string => `#${b.sail}${b.name !== `#${b.sail}` ? ` ${b.name}` : ''}`;
+const tag = (b: BoatResult): string => boatLabel(b, b.id);
 
 /** ⚠ when a boat's heading comes from its GPS course (its compass is far off it), naming the boats in the title; null when none. */
 export function headingChip(a: RaceAnalysis): Chip | null {
@@ -195,7 +195,7 @@ export function headingChip(a: RaceAnalysis): Chip | null {
   if (!cog.length) return null;
   const who = cog.map((b) => `${tag(b)}${b.headingOffDeg != null ? ` (${Math.round(b.headingOffDeg)}° off)` : ''}`).join(', ');
   return warnChip(
-    cog.length > 1 ? `${cog.length} headings from GPS course` : `#${cog[0].sail} heading from GPS course`,
+    cog.length > 1 ? `${cog.length} headings from GPS course` : `${cog[0].labeled ? cog[0].name : `#${cog[0].sail}`} heading from GPS course`,
     `Device heading far off the GPS course, so TWA and heading use course over ground: ${who}`,
   );
 }
@@ -283,19 +283,21 @@ function finCol(a: RaceAnalysis, key: string, sticky = 'sticky0'): Col {
   };
 }
 
-/** `places` false (boat logs): the sail is already the boat's label ("Rhumb Line (USA 833)"), so no `#` before it. */
+/** `places` false (boat logs): each boat by its own label ("Rhumb Line (USA 833)"), as is. */
 function boatCol(a: RaceAnalysis, key: string, places = true): Col {
   return {
     key,
     head: 'Boat',
     title: places ? 'Sail number' : 'Boat name and sail number',
-    sort: (b) => b.sail,
+    sort: (b) => (b.labeled ? b.name : b.sail),
     first: 'asc',
     cls: 'boat sticky1',
     role: 'boat',
     cell: (b) =>
-      `<i class="sw" style="background:${boatColor(b, a.boats.length)}"></i><span class="${ACT_KEY}">${places ? '#' : ''}${esc(b.sail)}</span>${
-        b.name !== `#${b.sail}` ? ` <span class="bname">${esc(b.name)}</span>` : ''
+      `<i class="sw" style="background:${boatColor(b, a.boats.length)}"></i>${
+        b.labeled
+          ? `<span class="${ACT_KEY}">${esc(b.name)}</span>`
+          : `<span class="${ACT_KEY}">#${esc(b.sail)}</span>${b.name !== `#${b.sail}` ? ` <span class="bname">${esc(b.name)}</span>` : ''}`
       }${b.start?.ocs ? ' <span class="flag" title="Flagged OCS by race control">OCS</span>' : ''}`,
   };
 }

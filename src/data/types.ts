@@ -45,6 +45,11 @@ export interface Boat {
   /** Display name; may equal the sail number when the feed has none. */
   name: string;
   /**
+   * Boat logs (data/logs/race.ts): `name` is the boat's whole label ("Rhumb Line (USA 833)", else the name or the sail
+   * number, whichever was given), shown as is where a feed boat shows "#851 Name"; `sail` is '' for a name alone.
+   */
+  labeled?: true;
+  /**
    * Distance from the GPS antenna forward to the bow, metres, as resolved by the source with data/classes.ts bowAheadM
    * (the feed's offset where it fits the hull, else the class's usual one, else half the LOA). Everything that measures
    * from the bow (the start, the ladder, the hull on the map) reads this one value.

@@ -11,7 +11,7 @@ import { easternOffsetMs, finishPressMs, latestPing, logRaceData, pingedLine, st
 import { metresBetween } from '../src/data/logs/geo';
 import { scrubWindow } from '../src/ui/scrub';
 import { legsTable, startTable } from '../src/ui/table';
-import { trackMap } from '../src/ui/charts';
+import { startSnapshot, trackMap } from '../src/ui/charts';
 import { FEW_TACKS, LOG_PRE_MS, beatTacks, legAt, legsKey, mapKey, readout, startFrame, startKey, startWindow, windChips, windTrust } from '../src/ui/logs/raceView';
 import { teleChart, teleControls, teleKey, teleSeries } from '../src/ui/logs/telemetry';
 import { GUN, LINE_M, lineEnds, synthLog } from './logsRaceHelpers';
@@ -58,7 +58,7 @@ describe('the logs as the race model', () => {
 
   it('one boat per log: sail number only, the log thinned with its full rate kept, heel and trim, never flagged over', () => {
     expect(lr.data.source.kind).toBe('vkx');
-    expect(b.name).toBe('#USA 1');
+    expect([b.sail, b.name, b.labeled]).toEqual(['USA 1', 'USA 1', true]);
     expect(b.ocs).toBeUndefined();
     expect(b.track.roll).toBeDefined();
     expect(b.track.pitch).toBeDefined();
@@ -71,18 +71,51 @@ describe('the logs as the race model', () => {
     expect(b.finishMs).toBe(finishPressMs(synthLog(), GUN));
     expect(b.finishMs! - GUN).toBeGreaterThan(10 * 60_000);
     const two = logRaceData(RACE, [boat('f1'), { ...boat('f2'), second: true }]);
-    expect(two.data.boats.map((x) => x.name)).toEqual(['#USA 1', 'second log']);
+    expect(two.data.boats.map((x) => x.name)).toEqual(['USA 1', 'USA 1 · second log']);
+  });
+});
+
+describe('boat labels in the race view: name and sail number, a name alone, a sail number alone', () => {
+  const lr = logRaceData(RACE, [
+    { ...boat('both', { sail: 'USA 101', alongM: -40, seed: 3 }), name: 'Second Wind' },
+    { ...boat('name', { sail: '', alongM: 40, behindM: 15, seed: 11, shiftM: 2 }), name: 'The Flying Dutchman II' },
+    boat('sail', { sail: 'USA 7', alongM: 0, behindM: 30, seed: 7, shiftM: 4 }),
+  ]);
+  const a = analyzeRace(lr.data, { mapPreMs: LOG_PRE_MS });
+  const LABELS = ['Second Wind (USA 101)', 'The Flying Dutchman II', 'USA 7'];
+
+  it('passes the name and sail number through, and names each boat by its label', () => {
+    expect(lr.data.boats.map((x) => [x.sail, x.name])).toEqual([
+      ['USA 101', 'Second Wind (USA 101)'],
+      ['', 'The Flying Dutchman II'],
+      ['USA 7', 'USA 7'],
+    ]);
+    expect(a.boats.map((x) => x.name).sort()).toEqual([...LABELS].sort());
   });
 
-  it("a boat with a name is labeled 'Name (Sail number)', or by its name alone, and the tables show the label once with no #", () => {
-    const named = logRaceData(RACE, [{ ...boat('f1', { alongM: -40, seed: 3 }), name: 'Rhumb Line' }, { ...boat('f2', { sail: '', alongM: 40, behindM: 15, seed: 11 }), name: 'Wasabi' }]);
-    expect(named.data.boats.map((x) => x.sail)).toEqual(['Rhumb Line (USA 1)', 'Wasabi']);
-    const a = analyzeRace(named.data);
+  it('the tables, readout and telemetry show each label once, never "#" or an empty boat', () => {
     const html = startTable(a, null, null, { places: false }) + legsTable(a, null, null, { places: false });
-    expect(html).toContain('>Rhumb Line (USA 1)</span>');
-    expect(html).toContain('>Wasabi</span>');
-    expect(html).not.toMatch(/#Rhumb|#Wasabi|class="bname"/);
+    for (const l of LABELS) expect(html).toContain(`<span class="act-key">${l}</span>`);
+    expect(html).not.toMatch(/act-key">#|act-key"><\/span>|class="bname"/);
+    expect(readout(a, lr.data, GUN + 60_000, true).map((r) => r.label).sort()).toEqual([...LABELS].sort());
+    const tele = teleSeries(a, lr.data, GUN - LOG_PRE_MS, scrubWindow(a).t1);
+    expect(tele.boats.map((x) => x.label).sort()).toEqual([...LABELS].sort());
+    expect(teleKey('sog', tele, 'name').chips[0].text).toMatch(/^The Flying Dutchman II: /);
   });
+
+  it('beside a hull on the charts: the sail number, else the name cut short; the full label in the hover', () => {
+    const svg = startSnapshot(a, null, undefined, 'boat', { names: 'all', unsigned: true });
+    expect(svg).toContain('>USA 101<');
+    expect(svg).toContain('>The Flying Du…<');
+    expect(svg).toContain('<title>The Flying Dutchman II: ');
+    expect(svg).toContain('<title>Second Wind (USA 101): ');
+    expect(svg).not.toMatch(/<title>#|>#</);
+    expect(trackMap(a, null, null, { noLine: true })).not.toMatch(/>#?<\/text>/);
+  });
+});
+
+describe('the logs as the race model: finishes and times', () => {
+  const lr = logRaceData(RACE, [boat('f1')]);
 
   it('a timer press minutes after the gun or none: no finish', () => {
     const tr = synthLog();

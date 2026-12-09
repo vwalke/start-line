@@ -109,7 +109,7 @@ export function startUpload(root: HTMLElement): UploadFlow {
   function syncForm(m: ReviewModel): void {
     const form = root.querySelector<HTMLFormElement>('form[data-logs="review"]');
     if (!form) return;
-    m.name = (form.elements.namedItem('name') as HTMLInputElement | null)?.value ?? m.name;
+    m.name = (form.elements.namedItem('boatName') as HTMLInputElement | null)?.value ?? m.name;
     m.sail = (form.elements.namedItem('sail') as HTMLInputElement | null)?.value ?? m.sail;
     m.boatClass = (form.elements.namedItem('boatClass') as HTMLSelectElement | null)?.value ?? m.boatClass;
   }
@@ -120,7 +120,7 @@ export function startUpload(root: HTMLElement): UploadFlow {
     if ('field' in boat) {
       m.boatError = boat;
       render();
-      root.querySelector<HTMLInputElement>(`input[name="${boat.field === 'sail' ? 'sail' : 'name'}"]`)?.focus();
+      root.querySelector<HTMLInputElement>(`input[name="${boat.field === 'sail' ? 'sail' : 'boatName'}"]`)?.focus();
       return;
     }
     const { name, sail } = boat;
@@ -171,7 +171,7 @@ export function startUpload(root: HTMLElement): UploadFlow {
     const got = checkBoat(m.name, m.sail);
     m.boatError = 'field' in got ? got : undefined;
     for (const f of ['name', 'sail'] as const) {
-      const input = root.querySelector<HTMLInputElement>(`input[name="${f}"]`);
+      const input = root.querySelector<HTMLInputElement>(`input[name="${f === 'sail' ? 'sail' : 'boatName'}"]`);
       if (m.boatError && (m.boatError.field === f || m.boatError.field === 'both')) input?.setAttribute('aria-invalid', 'true');
       else input?.removeAttribute('aria-invalid');
     }

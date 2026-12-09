@@ -4,9 +4,22 @@ import type { BoatResult } from '../analysis/types';
 export const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-/** "#851 Name", as the boat list labels boats; the id when the boat isn't known. */
+/** "#851 Name", as the boat list labels boats (a boat log's own label as is); the id when the boat isn't known. */
 export const boatLabel = (b: BoatResult | undefined, id: string): string =>
-  b ? `#${b.sail}${b.name !== `#${b.sail}` ? ` ${b.name}` : ''}` : id;
+  b ? (b.labeled ? b.name : `#${b.sail}${b.name !== `#${b.sail}` ? ` ${b.name}` : ''}`) : id;
+
+/** Longest name a chart writes beside a boat; the full label stays in the tables and the readout. */
+export const SHORT_NAME_MAX = 14;
+
+/**
+ * A boat's name beside it on a chart: its sail number, or a boat log's name when it has no sail number (without a
+ * " · second log" after it), cut to SHORT_NAME_MAX characters.
+ */
+export const boatShort = (b: Pick<BoatResult, 'sail' | 'name' | 'labeled'>): string => {
+  if (!b.labeled || b.sail) return b.sail;
+  const name = b.name.split(' · ')[0];
+  return name.length > SHORT_NAME_MAX ? `${name.slice(0, SHORT_NAME_MAX - 1).trimEnd()}…` : name;
+};
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */
 export const ordinal = (n: number): string => {

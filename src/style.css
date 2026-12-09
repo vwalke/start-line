@@ -190,7 +190,8 @@ html[data-route='landing'] .areas { display: none; }
 .area-tab:hover { color: var(--on-carbon); }
 .area-tab::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: transparent; }
 .area-tab:hover::after { background: var(--on-carbon-line); }
-.areas .area-tab:focus-visible { outline-offset: -4px; border-radius: 6px; }
+/* An inset ring, so nothing around the 44 px tab clips it; the transparent outline still shows in forced colors. */
+.areas .area-tab:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 2px var(--on-carbon); border-radius: 6px; }
 /* The tab you're on: by route before the script runs, by aria-current after (src/areas.ts sets both in step). */
 html[data-route='app'] .area-tab[data-area='regattas'], html[data-route='logs'] .area-tab[data-area='logs'], .area-tab[aria-current] { color: var(--on-carbon); font-weight: 700; }
 html[data-route='app'] .area-tab[data-area='regattas']::after, html[data-route='logs'] .area-tab[data-area='logs']::after, .area-tab[aria-current]::after { background: var(--area); }

@@ -248,11 +248,11 @@ export function boatFieldsHtml(m: Pick<ReviewModel, 'name' | 'sail' | 'boatError
     <legend>Boat</legend>
     <p id="logs-boat-hint" class="logs-hint">${esc(BOAT_HINT)}</p>
     <div class="logs-fields">
-      <div class="logs-field"><label for="logs-name">Boat name</label>
-        <input id="logs-name" type="text" name="name" value="${esc(m.name)}" placeholder="Rhumb Line" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" data-logs="boat" aria-describedby="logs-boat-err"${bad('name')} />
+      <div class="logs-field"><label for="logs-boat-name">Boat name</label>
+        <input id="logs-boat-name" type="text" name="boatName" value="${esc(m.name)}" placeholder="Rhumb Line" maxlength="40" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" data-logs="boat" aria-describedby="logs-boat-err"${bad('name')} />
       </div>
       <div class="logs-field"><label for="logs-sail">Sail number</label>
-        <input id="logs-sail" type="text" name="sail" value="${esc(m.sail)}" placeholder="USA 833" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" data-logs="boat" aria-describedby="logs-boat-err"${bad('sail')} />
+        <input id="logs-sail" type="text" name="sail" value="${esc(m.sail)}" placeholder="USA 833" maxlength="20" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" data-logs="boat" aria-describedby="logs-boat-err"${bad('sail')} />
       </div>
     </div>
     <div id="logs-boat-err" class="logs-field-err" aria-live="polite">${e ? `<p class="logs-error">${esc(e.message)}</p>` : ''}</div>

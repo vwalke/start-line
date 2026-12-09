@@ -18,7 +18,7 @@ import { gunReadoutCells } from '../gunReadout';
 import { rotator } from '../charts';
 import { legRanges, timeRange } from '../mapPieces';
 import type { Box } from '../view';
-import { f0, f1 } from '../format';
+import { boatLabel, f0, f1 } from '../format';
 import { warnChip, type Chip, type KeyLine } from '../info';
 
 /** The scrubber opens this long before the gun (the payload starts 5 min out). */
@@ -212,7 +212,8 @@ export function startFrame(a: RaceAnalysis, win: { t0: number; t1: number }, lin
 /** One boat at the scrubber's moment. */
 export interface ReadoutRow {
   id: string;
-  sail: string;
+  /** The boat's whole label ("Rhumb Line (USA 833)"). */
+  label: string;
   /** Knots. */
   sogKn: number;
   /** Degrees true, the Vakaros compass (else the course). */
@@ -306,7 +307,7 @@ export function readout(a: RaceAnalysis, data: Pick<RaceData, 'boats' | 'startLi
     }
     rows.push({
       id: r.id,
-      sail: r.sail,
+      label: boatLabel(r, r.id),
       sogKn: sog,
       hdgDeg: hdg,
       twaDeg: twa,

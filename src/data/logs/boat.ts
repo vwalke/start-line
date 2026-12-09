@@ -9,7 +9,7 @@
  */
 import { CLASS_LIST, normalizeClass } from '../classes';
 import { sailFullKey, sailKey } from '../official/sail';
-import { BOAT_NAME_MAX, BOAT_NAME_RE, SAIL_RE } from '../vkx/validate';
+import { BOAT_NAME_MAX, BOAT_NAME_RE, SAIL_RE, normalizeBoatName } from '../vkx/validate';
 
 export function normalizeSail(raw: string): string {
   const s = raw.trim().toUpperCase().replace(/\s+/g, ' ');
@@ -32,14 +32,20 @@ export interface BoatId {
 }
 
 /** The key two logs of one boat share: the sail number's when there is one, else the name's (any case or spacing). */
-export const boatIdentity = (b: BoatId): string => (b.sail ? sailIdentity(b.sail) : `name:${(b.name ?? '').trim().replace(/\s+/g, ' ').toLowerCase()}`);
+export const boatIdentity = (b: BoatId): string => (b.sail ? sailIdentity(b.sail) : `name:${nameKey(b.name)}`);
 
 export const sameBoat = (a: BoatId, b: BoatId): boolean => boatIdentity(a) === boatIdentity(b);
 
-export { BOAT_NAME_MAX, BOAT_NAME_RE };
+const nameKey = (name: string | null | undefined): string => normalizeBoatName(name ?? '').toLowerCase();
 
-/** A name as typed, tidied: trimmed, runs of spaces made one. Case is kept. */
-export const normalizeBoatName = (raw: string): string => raw.trim().replace(/\s+/g, ' ');
+/**
+ * Whether a sailor's new log of `next` takes the place of their log of `old` at the same start: the same boat, or
+ * `old` given by name alone and `next` the same name with a sail number added.
+ */
+export const replacesBoat = (old: BoatId, next: BoatId): boolean =>
+  sameBoat(old, next) || (!old.sail && !!next.sail && !!nameKey(old.name) && nameKey(old.name) === nameKey(next.name));
+
+export { BOAT_NAME_MAX, BOAT_NAME_RE, normalizeBoatName };
 
 /** The tidied boat name, or null when it can't be one (odd characters, too long). */
 export function validBoatName(raw: string): string | null {

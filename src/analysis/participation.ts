@@ -174,7 +174,7 @@ function separation(a: Thin, b: Thin): { median: number; p90: number; n: number 
   return { median: median(ds), p90: quantile(ds, 0.9), n: ds.length };
 }
 
-const label = (b: Boat): string => (b.name && b.name !== `#${b.sail}` ? `${b.sail} ${b.name}` : b.sail);
+const label = (b: Boat): string => (b.labeled ? b.name : b.name && b.name !== `#${b.sail}` ? `${b.sail} ${b.name}` : b.sail);
 
 /** A finish that counts in this race: present, and not shown implausible by the event results. */
 export const hasPlausibleFinish = (b: Boat): boolean => b.finishMs != null && b.entry?.finishPlausible !== false;

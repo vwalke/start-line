@@ -11,7 +11,7 @@ import { shownLateS } from '../analysis/validity';
 import { PRE_LEG, type BoatDrawing, type BoatResult, type ExcludedBoat, type RaceAnalysis } from '../analysis/types';
 import { bowAheadM, raceClass, type ClassDims } from '../data/classes';
 import { BOAT_SHAPE_PX, boatMark, headingDir, HULL_LABEL_GAP_PX, hullCenterFromBow, hullLabelBox, hullOutline, hullPathAt, hullPathD, scaleNoteText } from './boatShape';
-import { esc, f1, f2, ordinal } from './format';
+import { boatLabel, boatShort, esc, f1, f2, ordinal } from './format';
 import { placeLabels, textWidth, type LabelReq, type Rect, type StartNames } from './labels';
 import { mapPoints, mapPointsOf, type MapPoints } from './mapPoints';
 import { drawingPieces, rotTrack, rotator, filledRanges, boatAt, endHoldBefore, timeRange, type BoatAt, type FullRateSet, type MapPiece, type PieceOptions, type SrcTrack } from './mapPieces';
@@ -520,13 +520,13 @@ export function startSnapshot(a: RaceAnalysis, highlight: string | null, v?: Vie
         : `<polygon${range ? ' class="sog-fill"' : ''} points="${tip} ${s * 0.7},${s * 0.9} 0,${s * 0.4} ${-s * 0.7},${s * 0.9}" ${paint} stroke-width="${((range ? 1 : 1.5) * k).toFixed(2)}"/>`;
       shape = `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})"><g transform="rotate(${ang.toFixed(1)})">${tri}</g></g>`;
     }
-    const sail = b.sail;
+    const sail = boatShort(b);
     // The ranked figure (Vakaros, else ours), else ours interpolated across a hole, shown like any other.
     const dtlM = primaryDtlM(st) ?? st.dtlM;
     const dtl = dtlM != null ? `${f1(opts.unsigned ? Math.abs(dtlM) : dtlM)} m` : '—';
     const lateS = shownLateS(st);
     const title = opts.unsigned
-      ? `${esc(b.sail)}: ${f1(Math.abs(dtlM))} m to the line${lateS != null && lateS >= 0 && dtlM >= 0 ? `, ${f1(lateS)} s late` : ''}, SOG ${f1(st.speedKn)} kn at the gun`
+      ? `${esc(boatLabel(b, b.id))}: ${dtlM != null ? `${f1(Math.abs(dtlM))} m to the line${lateS != null && lateS >= 0 && dtlM >= 0 ? `, ${f1(lateS)} s late` : ''}, ` : ''}SOG ${f1(st.speedKn)} kn at the gun`
       : `#${esc(b.sail)}${isNc ? ' (not racing)' : ''}: ${f1(dtlM)} m behind (${st.rank?.source === 'vakaros' ? `Vakaros; ours ${f1(st.dtlM)} m` : 'our track check'})${lateS != null ? `, ${f1(lateS)} s late` : ''}, SOG ${f1(st.speedKn)} kn at the gun`;
     boats.push({
       id: b.id,
@@ -629,7 +629,7 @@ export function startLineSvg(L: Vec, R: Vec, unit: number, k: number, labels = t
 /** Full screen, Colour: Boat: a compact key of each boat's colour (up to eight boats; a bigger fleet is one ink, named on the chart). */
 export function startBoatKey(a: RaceAnalysis): string {
   if (a.boats.length > SLOTS) return '';
-  return a.boats.map((b) => `<span class="bk"><i style="background:${boatColor(b, a.boats.length)}"></i>${esc(b.sail)}</span>`).join('');
+  return a.boats.map((b) => `<span class="bk"><i style="background:${boatColor(b, a.boats.length)}"></i>${esc(boatShort(b))}</span>`).join('');
 }
 
 /** The fixed points a leg runs between: the line or previous mark, and its own mark or the finish. */
@@ -1390,7 +1390,7 @@ function dotsSvg(a: RaceAnalysis, highlight: string | null, leg: number | null, 
         : `<circle class="${cls}" data-id="${esc(b.id)}" cx="${x}" cy="${y}" r="${r.toFixed(2)}" ${fill} stroke-width="${((hollow ? (on ? 2.2 : 1.6) : on ? 1.8 : 1) * k).toFixed(2)}"/>`;
     // Round a hull (sized in css px) 2.6 css px out; round a dot as the dot is sized.
     const vsRing = cmp ? `<circle class="dot-vs" cx="${mid[0].toFixed(1)}" cy="${mid[1].toFixed(1)}" r="${(r + 2.6 * ('shape' in shape ? px : unit)).toFixed(2)}" stroke-width="${(1.6 * k).toFixed(2)}"/>` : '';
-    const sail = who ? who.sail : b.id;
+    const sail = who ? boatShort(who) : b.id;
     const fs = (on ? 12 : 10.5) * k;
     // Beside a hull: HULL_LABEL_GAP_PX off it abeam (clear of its track), at any zoom; beside a dot: up and right of it.
     const lbl = 'shape' in shape ? hullLabelBox(mid, shape.shape, shape.dims, textWidth(sail, fs), 1.1 * fs, HULL_LABEL_GAP_PX * px) : null;
@@ -1536,7 +1536,7 @@ const rungTexts = new WeakMap<RaceAnalysis, { sail: (id: string) => string; dims
 function rungText(a: RaceAnalysis): { sail: (id: string) => string; dims: ClassDims | null } {
   let t = rungTexts.get(a);
   if (!t) {
-    const sails = new Map(a.boats.map((b) => [b.id, b.sail]));
+    const sails = new Map(a.boats.map((b) => [b.id, boatShort(b)]));
     rungTexts.set(a, (t = { sail: (id) => sails.get(id) ?? id, dims: startDims(a) }));
   }
   return t;

@@ -216,7 +216,7 @@ ${footHtml()}`;
     const tr = rows
       .map((r) => {
         const b = byId.get(r.id)!;
-        return `<tr data-id="${esc(r.id)}" class="act-row${highlight === r.id ? ' sel' : ''}" tabindex="0"><td class="boat"><i class="sw" style="background:${boatColor(b, a!.boats.length)}"></i>${esc(r.sail)}</td>${start ? '' : `<td class="muted">${esc(r.leg)}</td>`}<td class="num">${f1(r.sogKn)}</td><td class="num">${f1(r.vmgKn)}</td><td class="num">${deg3(r.hdgDeg)}</td><td class="num muted">${signed(r.twaDeg)}</td>${imu ? `<td class="num">${heelText(r.heelDeg)}</td><td class="num muted">${r.trimDeg == null ? '—' : f0(r.trimDeg)}</td>` : ''}${start && lineShown() ? `<td class="num">${r.lineM == null ? '—' : f0(r.lineM)}</td>` : ''}</tr>`;
+        return `<tr data-id="${esc(r.id)}" class="act-row${highlight === r.id ? ' sel' : ''}" tabindex="0"><td class="boat"><i class="sw" style="background:${boatColor(b, a!.boats.length)}"></i>${esc(r.label)}</td>${start ? '' : `<td class="muted">${esc(r.leg)}</td>`}<td class="num">${f1(r.sogKn)}</td><td class="num">${f1(r.vmgKn)}</td><td class="num">${deg3(r.hdgDeg)}</td><td class="num muted">${signed(r.twaDeg)}</td>${imu ? `<td class="num">${heelText(r.heelDeg)}</td><td class="num muted">${r.trimDeg == null ? '—' : f0(r.trimDeg)}</td>` : ''}${start && lineShown() ? `<td class="num">${r.lineM == null ? '—' : f0(r.lineM)}</td>` : ''}</tr>`;
       })
       .join('');
     const el = q('now');
@@ -239,7 +239,7 @@ ${footHtml()}`;
       const cells = b ? gunCells(b) : [];
       gunEl.hidden = !b || !cells.length;
       gunEl.innerHTML = b && cells.length
-        ? `<p class="gr-head">${esc(b.sail)} at the gun</p><dl class="gun-readout" aria-label="${esc(`${b.sail} at the gun`)}">${cells.map((c) => `<div class="gr-cell" title="${esc(c.title)}"><dt>${esc(c.label)}</dt><dd>${esc(c.value)}</dd></div>`).join('')}</dl>`
+        ? `<p class="gr-head">${esc(b.name)} at the gun</p><dl class="gun-readout" aria-label="${esc(`${b.name} at the gun`)}">${cells.map((c) => `<div class="gr-cell" title="${esc(c.title)}"><dt>${esc(c.label)}</dt><dd>${esc(c.value)}</dd></div>`).join('')}</dl>`
         : '';
       q('start-table').innerHTML = startTable(a, highlight, startSort, { places: false });
       renderKeyLine(q('start-table-cap'), startTableKey(a));
@@ -280,7 +280,7 @@ ${footHtml()}`;
     el.hidden = a.boats.length < 2;
     if (el.hidden) return;
     const chips = a.boats
-      .map((b) => `<button type="button" class="act-chip logs-pick-boat" data-pick="${esc(b.id)}" aria-pressed="${highlight === b.id}"><i class="sw" style="background:${boatColor(b, a!.boats.length)}"></i>${esc(b.sail)}${b.name !== `#${b.sail}` ? ` <span class="bname">${esc(b.name)}</span>` : ''}</button>`)
+      .map((b) => `<button type="button" class="act-chip logs-pick-boat" data-pick="${esc(b.id)}" aria-pressed="${highlight === b.id}"><i class="sw" style="background:${boatColor(b, a!.boats.length)}"></i>${esc(b.name)}</button>`)
       .join('');
     el.innerHTML = `<div class="logs-pick-row" role="group" aria-label="Pick a boat"><button type="button" class="act-chip logs-pick-boat" data-pick="" aria-pressed="${highlight == null}">All boats</button>${chips}</div>`;
   };

@@ -4,7 +4,7 @@ import { dayHtml, dayLine, daysHtml, doneHtml, errorHtml, loadingHtml, noTimerHt
 import { LogsError, uploadErrorText } from '../src/data/logs/api';
 import { UNREADABLE } from '../functions/_logs';
 import { esc } from '../src/ui/format';
-import { boatLabel, checkBoat, knownClass, normalizeSail, sameBoat, validBoatName, validSail } from '../src/data/logs/boat';
+import { boatLabel, checkBoat, knownClass, normalizeSail, replacesBoat, sameBoat, validBoatName, validSail } from '../src/data/logs/boat';
 import { areaOf, markArea } from '../src/areas';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +58,13 @@ describe('sail numbers and classes', () => {
     expect(sameBoat({ sail: 'USA 833', name: 'Kestrel' }, { sail: 'USA 833', name: 'Rhumb Line' })).toBe(true);
     expect(sameBoat({ sail: 'USA 833', name: 'Kestrel' }, { sail: '', name: 'Kestrel' })).toBe(false);
   });
+  it('a later log of a name-only boat with the same name and a sail number replaces it; another name never does', () => {
+    expect(replacesBoat({ sail: '', name: 'Rhumb  Line' }, { sail: 'USA 833', name: 'rhumb line' })).toBe(true);
+    expect(replacesBoat({ sail: '', name: 'Rhumb Line' }, { sail: 'USA 833', name: 'Kestrel' })).toBe(false);
+    expect(replacesBoat({ sail: '', name: 'Rhumb Line' }, { sail: 'USA 833', name: null })).toBe(false);
+    expect(replacesBoat({ sail: 'USA 101', name: 'Rhumb Line' }, { sail: 'USA 833', name: 'Rhumb Line' })).toBe(false);
+    expect(replacesBoat({ sail: 'USA 833', name: null }, { sail: 'USA 833', name: 'Rhumb Line' })).toBe(true);
+  });
   it('labels a boat "Name (Sail)", else whichever there is', () => {
     expect(boatLabel({ sail: 'USA 833', name: 'Rhumb Line' })).toBe('Rhumb Line (USA 833)');
     expect(boatLabel({ sail: 'USA 833', name: null })).toBe('USA 833');
@@ -72,6 +79,9 @@ describe('sail numbers and classes', () => {
     expect(checkBoat('', 'usa833')).toEqual({ name: null, sail: 'USA 833' });
     expect(checkBoat("Can't Touch This", 'USA 833')).toEqual({ name: "Can't Touch This", sail: 'USA 833' });
     expect(validBoatName('x'.repeat(41))).toBeNull();
+    expect(validBoatName('Rhumb Line (II): Too')).toBe('Rhumb Line (II): Too');
+    expect(validBoatName('Say "Hi"')).toBeNull();
+    expect(validBoatName('a<b')).toBeNull();
   });
   it("takes the class list's own spelling", () => {
     expect(knownClass('j70')).toBe('J/70');
@@ -149,9 +159,16 @@ describe('boat-log copy', () => {
     expect(html).toMatch(/role="switch"[^>]*data-gun="\d+"/);
     expect(t).toContain('Include anyway');
     expect(html).toContain('name="sail" value="USA 833"');
-    expect(html).toContain('name="name" value=""');
-    expect(html).toContain('<label for="logs-name">Boat name</label>');
+    expect(html).toContain('name="boatName" value=""');
+    expect(html).toContain('<label for="logs-boat-name">Boat name</label>');
     expect(html).toContain('<label for="logs-sail">Sail number</label>');
+    // Never a field a browser fills with the sailor's own name, which would then show publicly.
+    expect(html).not.toMatch(/name="name"/);
+    for (const id of ['logs-boat-name', 'logs-sail']) {
+      const input = new RegExp(`<input id="${id}"[^>]*>`).exec(html)?.[0] ?? '';
+      expect(input).toContain('autocomplete="off"');
+      expect(input).toContain('spellcheck="false"');
+    }
     expect(html).toMatch(/<option value="J\/70" selected>/);
     expect(t).toContain(SHARE_LINE);
     expect(SHARE_LINE).toBe('Shared with signed-in Recall users. Shown with your email domain only.');

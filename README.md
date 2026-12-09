@@ -1556,10 +1556,12 @@ as on a feed race; the page then draws with the full view's own pieces:
   over boats; a ⚠ chip when boats' ends are over 15 m apart. With no pinged
   line the analysis gets a 100 m stand-in across the fleet at the gun
   (`standInLine`), and the start cards and the line on the map are left out.
-- **Boats:** each log is a boat, labeled as everywhere in boat logs
-  ("Rhumb Line (USA 833)" with both, else the name or the sail number,
-  whichever was given; `boat.ts boatLabel`, with no `#` before it in the
-  tables), "second log" after it for a second one,
+- **Boats:** each log is a boat with the uploader's boat name and sail
+  number, labeled as everywhere in boat logs: "Rhumb Line (USA 833)", else
+  whichever was given (`boat.ts boatLabel`; `Boat.labeled`), with
+  "· second log" after a second one. The tables, the readout, the boat at
+  the gun and the telemetry show the whole label; beside a hull or dot on
+  a chart it's the sail number, else the name cut to 14 characters. Each is
   thinned as `merge.ts` thins an uploaded log, with its 10 Hz fixes as
   `fullRate`, heel and trim from the IMU, the bow from the class. Its finish
   is its own RACE_END press (5 min–6 h after the gun), used for leg timing
@@ -1674,7 +1676,11 @@ other origins as the auth routes do.
   names to match. Logs from before names have no `boatName` and show by sail
   number. One boat is one sail number, or with none, one name (any case).
   Two sailors logging the same boat in one start both show; the later one is
-  labeled "second log".
+  labeled "second log". Your own later log of a boat you gave by name alone,
+  now with the same name and a sail number, replaces it (`replacesBoat`).
+  A name is up to 40 letters, digits, spaces and `. , ' & ! ? # / + - ( ) :`,
+  checked once tidied. The form's field is `boatName` with autocomplete off,
+  so a browser never fills in the sailor's own name.
 - Plausibility (`logPayloadProblems`, `src/data/vkx/validate.ts`), each a 422
   with a short reason: times strictly increasing, positions in range and not
   0,0, SOG ≤ 25 m/s and at most 0.1% of steps faster, rate ≤ 20 Hz, span

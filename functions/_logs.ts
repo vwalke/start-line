@@ -26,7 +26,7 @@ import { PayloadError, decodePayloadRaw, gunzip, sha256Hex, type PayloadTrack } 
 import { logPayloadProblems } from '../src/data/vkx/validate';
 import { MAX_RACES_PER_FILE, fixAt } from '../src/data/logs/detect';
 import { RACE_GUN_MS, dayCenter, joinDay, joinRace, raceCenter } from '../src/data/logs/group';
-import { boatIdentity, knownClass, sameBoat, validBoatName, validSail, type BoatId } from '../src/data/logs/boat';
+import { boatIdentity, knownClass, replacesBoat, sameBoat, validBoatName, validSail, type BoatId } from '../src/data/logs/boat';
 import { DAY_RE, dayLabel, easternDay, easternDayEnd, startLabel } from '../src/data/logs/time';
 
 export interface LogsEnv extends PaywallEnv {
@@ -136,7 +136,7 @@ const flagsOf = (e: EntryRow): EntryFlags | null => {
 const boatNameOf = (e: EntryRow): string | null => {
   try {
     const n = (JSON.parse(e.flags ?? 'null') as EntryFlags | null)?.boatName;
-    return typeof n === 'string' && n ? n : null;
+    return typeof n === 'string' ? validBoatName(n) : null;
   } catch {
     return null;
   }
@@ -387,7 +387,7 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     let replaced = 0;
     for (const e of inRace) {
       const f = owners.get(e.file_id);
-      const older = e.file_id === file.id || (f && f.user_id === user.id && sameBoat(boatOf(f, e), boat));
+      const older = e.file_id === file.id || (f && f.user_id === user.id && replacesBoat(boatOf(f, e), boat));
       if (!older) continue;
       await dropEntry(db, bucket, e, affected);
       if (e.file_id !== file.id) {

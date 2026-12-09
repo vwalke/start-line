@@ -166,13 +166,13 @@ export function logRaceData(race: { gunMs: number; label: string; fleet: string 
       lineBoatM: null,
     };
     const dims = classDims(b.boatClass ?? boatClass);
-    // The boat's label ("Rhumb Line (USA 833)", else whichever was given) stands as its sail, and its name follows the
-    // feed's unnamed boats (`#<sail>`), so every view shows the label once (owner and crew are never stored or shown).
+    // The boat's name only, never an owner's or crew's.
     const label = boatLabel(b);
     return {
       id: b.id,
-      sail: label,
-      name: b.second ? 'second log' : `#${label}`,
+      sail: b.sail,
+      name: b.second ? `${label} · second log` : label,
+      labeled: true,
       bowOffsetM: bowAheadM(null, dims),
       track: mergeTrack(null, tr, gun),
       finishMs: press,
