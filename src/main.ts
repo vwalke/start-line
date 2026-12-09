@@ -2,6 +2,7 @@ import { firstBoot } from './boot';
 import { installProblemLog } from './feedback/problems';
 import './style.css';
 import { startSwitcher } from './apps';
+import { markArea } from './areas';
 import { startFeedback } from './feedback/sheet';
 import { startLanding } from './landing/landing';
 import { REGATTAS_PATH, routeOf } from './landing/route';
@@ -22,6 +23,7 @@ function start(): void {
   // index.html's inline script made the same call before first paint.
   const route = routeOf(location.pathname, location.search, location.hash);
   document.documentElement.dataset.route = route;
+  markArea(route);
   const landing = document.getElementById('landing');
   if (route === 'landing') {
     startLanding();

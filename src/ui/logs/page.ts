@@ -28,8 +28,8 @@ export function startLogs(): void {
   });
 
   const failHtml = (e: unknown): string => errorHtml(e instanceof LogsError ? e.message : 'Something went wrong. Try again in a minute.');
-  /** Inside a day: back to the regattas or the days while it loads. */
-  const dayLoading = (): string => loadingHtml(crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }]));
+  /** Inside a day while it loads: the way back to the days. */
+  const dayLoading = (): string => loadingHtml(crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }, { text: 'Loading…' }]));
 
   async function show(view: LogsView): Promise<void> {
     const my = ++gen;
@@ -108,7 +108,13 @@ export function startLogs(): void {
     if (!b) return;
     if (b.dataset.logs === 'signin') paywall.signIn(location.pathname);
     else if (b.dataset.logs === 'more' && days) void more(b.dataset.before ?? '');
-    else if (b.dataset.logs === 'remove') void remove(b.dataset.file ?? '', b.dataset.sail ?? '');
+    else if (b.dataset.logs === 'remove') void remove(b.dataset.file ?? '', b.dataset.boat ?? '');
+  });
+  // The Boat logs tab, from inside a day or the upload: back to the days without reloading the page.
+  document.querySelector<HTMLAnchorElement>('.area-tab[data-area="logs"]')?.addEventListener('click', (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+    ev.preventDefault();
+    go(logsPath({ kind: 'days' }));
   });
   root.addEventListener('submit', (ev) => {
     const f = ev.target as HTMLFormElement;
@@ -136,10 +142,10 @@ export function startLogs(): void {
     if (parseLogsPath(location.pathname).kind === 'days' && days) root!.innerHTML = daysHtml({ days: days.list, next: days.next, q: days.q });
   }
 
-  async function remove(fileId: string, sail: string): Promise<void> {
+  async function remove(fileId: string, boat: string): Promise<void> {
     const view = parseLogsPath(location.pathname);
     if (view.kind !== 'day' || !fileId) return;
-    if (!confirm(`Remove your log of ${sail}? It comes out of every start it's in.`)) return;
+    if (!confirm(`Remove your log of ${boat}? It comes out of every start it's in.`)) return;
     try {
       const before = await getDay(view.dayId);
       root!.innerHTML = dayHtml(before, fileId);

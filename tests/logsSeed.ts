@@ -5,8 +5,8 @@
  * Synthetic, from the trimmed fixture tests/fixtures/vkx/ro-trim.vkx (or the full sample when present): its two
  * 7-minute pieces around a gun are joined into one 14-minute track, moved from Cascais to Annapolis, turned and
  * spread a little per boat, and retimed onto three starts (1:05, 1:55 and 2:45 PM Eastern) on the most recent
- * Sunday before `now`. Five sail numbers, uploaded through the real handler by five made-up sailors (the dev user
- * owns USA 833), so the pages show what real uploads would.
+ * Sunday before `now`. Five boats (sail numbers, two with made-up boat names, one by its name alone), uploaded through
+ * the real handler by five made-up sailors (the dev user owns USA 833), so the pages show what real uploads would.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -133,11 +133,11 @@ function demoLog(src: VkxLog, gunMs: number, o: { turnDeg: number; offsetM: [num
 }
 
 const BOATS = [
-  { sail: 'USA 833', email: null, turnDeg: 0, offsetM: [0, 0] as [number, number], timeShiftS: 0 },
-  { sail: 'USA 101', email: 'crew@annapolisyc.org', turnDeg: 8, offsetM: [-140, 30] as [number, number], timeShiftS: 2 },
-  { sail: 'USA 42', email: 'skipper@outlook.com', turnDeg: -6, offsetM: [120, -20] as [number, number], timeShiftS: -1 },
-  { sail: 'USA 1290', email: 'j70sailor@yahoo.com', turnDeg: 14, offsetM: [-260, 60] as [number, number], timeShiftS: 3 },
-  { sail: 'USA 7', email: 'helm@severnsailing.org', turnDeg: -12, offsetM: [240, -50] as [number, number], timeShiftS: 1 },
+  { sail: 'USA 833', name: null, email: null, turnDeg: 0, offsetM: [0, 0] as [number, number], timeShiftS: 0 },
+  { sail: 'USA 101', name: 'Second Wind', email: 'crew@annapolisyc.org', turnDeg: 8, offsetM: [-140, 30] as [number, number], timeShiftS: 2 },
+  { sail: 'USA 42', name: null, email: 'skipper@outlook.com', turnDeg: -6, offsetM: [120, -20] as [number, number], timeShiftS: -1 },
+  { sail: 'USA 1290', name: 'Kestrel', email: 'j70sailor@yahoo.com', turnDeg: 14, offsetM: [-260, 60] as [number, number], timeShiftS: 3 },
+  { sail: '', name: 'Wild Goose', email: 'helm@severnsailing.org', turnDeg: -12, offsetM: [240, -50] as [number, number], timeShiftS: 1 },
 ];
 
 /** Seed the demo day; the dev user owns USA 833. Returns the day's date. */
@@ -154,22 +154,23 @@ export async function seedLogs(o: { db: D1Like; env: LogsEnv; deps: LogsDeps; de
     { gun: noon + 165 * 60_000, boats: 3 },
   ];
   const cookies = new Map<string, string>();
-  for (const b of BOATS) cookies.set(b.sail, await devSession(o.db, b.email ?? o.devEmail, o.now - 3_600_000));
+  const keyOf = (b: (typeof BOATS)[number]): string => b.sail || b.name || '';
+  for (const b of BOATS) cookies.set(keyOf(b), await devSession(o.db, b.email ?? o.devEmail, o.now - 3_600_000));
   let k = 0;
   for (const [si, s] of starts.entries()) {
     for (const b of BOATS.slice(0, s.boats)) {
       const log = demoLog(src, s.gun, { ...b, turnDeg: b.turnDeg + si * 20 });
       const race = detectRaces(log).races[0];
-      const sha = createHash('sha256').update(`recall-dev-seed:${day}:${si}:${b.sail}`).digest('hex');
-      const p = await logPayloadFor(log, race, { sail: b.sail, boatClass: 'J/70' }, { sha256: sha, bytes: 1_000_000 });
+      const sha = createHash('sha256').update(`recall-dev-seed:${day}:${si}:${keyOf(b)}`).digest('hex');
+      const p = await logPayloadFor(log, race, { sail: b.sail, name: b.name, boatClass: 'J/70' }, { sha256: sha, bytes: 1_000_000 });
       if (!p) continue;
       const request = new Request(`${o.origin}/api/logs/upload`, {
         method: 'POST',
         body: new Uint8Array(p.bytes),
-        headers: { 'content-type': 'application/octet-stream', cookie: cookies.get(b.sail)!, origin: o.origin },
+        headers: { 'content-type': 'application/octet-stream', cookie: cookies.get(keyOf(b))!, origin: o.origin },
       });
       const res = await handleUpload({ request, env: o.env }, { ...o.deps, now: () => o.now - 3_000_000 + k++ * 1_000, dailyLimit: null });
-      if (!res.ok) throw new Error(`dev seed: ${b.sail} start ${si + 1}: ${res.status} ${await res.text()}`);
+      if (!res.ok) throw new Error(`dev seed: ${keyOf(b)} start ${si + 1}: ${res.status} ${await res.text()}`);
     }
   }
   return day;

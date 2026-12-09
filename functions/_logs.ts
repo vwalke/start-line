@@ -12,7 +12,9 @@
  *
  * Storage: D1 (AUTH_DB; migrations/0006_boat_logs.sql) for days, files, races and entries; R2
  * (VKX_BUCKET) for each entry's payload at u1/<dayId>/<raceId>/<fileId>.bin. Queries stay single-table
- * (two round trips rather than a JOIN) so tests/d1mem.ts runs them. Foreign keys aren't relied on: an
+ * (two round trips rather than a JOIN) so tests/d1mem.ts runs them. A boat is its sail number (log_files.sail, ''
+ * when the uploader gave only a name) and its name, if given, kept in each of its entries' flags (EntryFlags.boatName)
+ * so no new column is needed; rows from before names were asked for have none and show the sail number alone. Foreign keys aren't relied on: an
  * entry's R2 object, its row, an emptied race and an emptied day are each deleted here.
  */
 import { countRateHit, type D1Like, type UserRow } from './_authDb';
@@ -24,7 +26,7 @@ import { PayloadError, decodePayloadRaw, gunzip, sha256Hex, type PayloadTrack } 
 import { logPayloadProblems } from '../src/data/vkx/validate';
 import { MAX_RACES_PER_FILE, fixAt } from '../src/data/logs/detect';
 import { RACE_GUN_MS, dayCenter, joinDay, joinRace, raceCenter } from '../src/data/logs/group';
-import { knownClass, sailIdentity, sameBoat, validSail } from '../src/data/logs/boat';
+import { boatIdentity, knownClass, sameBoat, validBoatName, validSail, type BoatId } from '../src/data/logs/boat';
 import { DAY_RE, dayLabel, easternDay, easternDayEnd, startLabel } from '../src/data/logs/time';
 
 export interface LogsEnv extends PaywallEnv {
@@ -107,11 +109,13 @@ interface EntryRow {
   t1: number;
   flags: string | null;
 }
-/** log_entries.flags: the boat's position at its gun (a race's position is their median), and an estimated end. */
+/** log_entries.flags: the boat's position at its gun (a race's position is their median), an estimated end, and the boat's name. */
 interface EntryFlags {
   gunLat: number;
   gunLon: number;
   estimatedEnd?: true;
+  /** The boat's name as the uploader typed it (the file's latest upload; absent on older rows). */
+  boatName?: string;
 }
 
 const DAY_COLS = 'id, day, lat, lon, place, title, created_at';
@@ -127,6 +131,17 @@ const flagsOf = (e: EntryRow): EntryFlags | null => {
     return null;
   }
 };
+
+/** An entry's boat name, or null (none given, or a row from before names). */
+const boatNameOf = (e: EntryRow): string | null => {
+  try {
+    const n = (JSON.parse(e.flags ?? 'null') as EntryFlags | null)?.boatName;
+    return typeof n === 'string' && n ? n : null;
+  } catch {
+    return null;
+  }
+};
+const boatOf = (f: FileRow, e: EntryRow): BoatId => ({ sail: f.sail, name: boatNameOf(e) });
 
 const dayName = (d: Pick<DayRow, 'title' | 'place'>): string => d.title ?? d.place;
 const raceLabel = (r: Pick<RaceRow, 'label' | 'gun_ms'>): string => r.label ?? startLabel(r.gun_ms);
@@ -266,7 +281,8 @@ async function dropEmptyFiles(db: D1Like, fileIds: Iterable<string>): Promise<vo
 
 /**
  * One race of one boat's log: the gzipped log payload (src/data/logs/payload.ts) as
- * application/octet-stream, ≤ 2 MB. Sail, class and the source file's SHA-256 ride in its header.
+ * application/octet-stream, ≤ 2 MB. The boat's name and/or sail number, class and the source file's SHA-256 ride in
+ * its header.
  */
 export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Response> {
   return guarded(async () => {
@@ -291,8 +307,11 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     const problems = logPayloadProblems(track, now);
     if (problems.length) return fail(422, 'refused', REFUSED, { problems });
     const h = track.header;
-    const sail = validSail(h.sail);
-    if (!sail) return fail(422, 'sail', 'That sail number needs letters and digits only, with at least one digit.');
+    const sail = h.sail ? validSail(h.sail) : '';
+    if (sail === null) return fail(422, 'sail', 'That sail number needs letters and digits only, with at least one digit.');
+    const boatName = h.name ? validBoatName(h.name) : null;
+    if (!sail && !boatName) return fail(422, 'boat', "Give the boat's name or its sail number.");
+    const boat: BoatId = { sail, name: boatName };
     const boatClass = h.boatClass ? knownClass(h.boatClass) : null;
     if (h.boatClass && !boatClass) return fail(422, 'class', "That class isn't on Recall's list.");
 
@@ -353,6 +372,13 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     } else {
       // uploaded_at stays the first upload's: it orders a boat's logs ("second log").
       await db.prepare('UPDATE log_files SET day_id = ?, sail = ?, boat_class = ? WHERE id = ?').bind(day.id, sail, boatClass, file.id).run();
+      // The name lives in each entry: the file's other races take this upload's, as they take its sail.
+      for (const e of await all<EntryRow>(db, `SELECT ${ENTRY_COLS} FROM log_entries WHERE file_id = ?`, file.id)) {
+        const f = flagsOf(e);
+        if (!f || (f.boatName ?? null) === boatName) continue;
+        const next: EntryFlags = { ...f, boatName: boatName ?? undefined };
+        await db.prepare('UPDATE log_entries SET flags = ? WHERE race_id = ? AND file_id = ?').bind(JSON.stringify(next), e.race_id, e.file_id).run();
+      }
     }
 
     // One log per sailor per boat per race: their older log of this boat here gives way to this one.
@@ -361,7 +387,7 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     let replaced = 0;
     for (const e of inRace) {
       const f = owners.get(e.file_id);
-      const older = e.file_id === file.id || (f && f.user_id === user.id && sameBoat(f.sail, sail));
+      const older = e.file_id === file.id || (f && f.user_id === user.id && sameBoat(boatOf(f, e), boat));
       if (!older) continue;
       await dropEntry(db, bucket, e, affected);
       if (e.file_id !== file.id) {
@@ -373,7 +399,7 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     const key = logObjectKey(day.id, race.id, file.id);
     const sha = await sha256Hex(gz);
     await bucket.put(key, gz, { httpMetadata: { contentType: PAYLOAD_TYPE }, customMetadata: { sha, race: race.id, file: file.id } });
-    const flags: EntryFlags = { gunLat: at.lat, gunLon: at.lon, ...(h.estimatedEnd ? { estimatedEnd: true as const } : {}) };
+    const flags: EntryFlags = { gunLat: at.lat, gunLon: at.lon, ...(h.estimatedEnd ? { estimatedEnd: true as const } : {}), ...(boatName ? { boatName } : {}) };
     await db
       .prepare('INSERT INTO log_entries (race_id, file_id, gun_ms, r2_key, payload_sha, bytes, rate_hz, t0, t1, flags, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(race.id, file.id, gun, key, sha, gz.length, h.rateHz, h.t0, h.t1, JSON.stringify(flags), 0)
@@ -478,7 +504,7 @@ export async function handleDays(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Res
         const f = files.get(e.file_id);
         if (raceDay.get(e.race_id) !== d.id || !f || f.status !== 'ok') continue;
         starts.add(e.race_id);
-        sails.add(sailIdentity(f.sail));
+        sails.add(boatIdentity(boatOf(f, e)));
       }
       return { id: d.id, name: dayName(d), date: d.day, dateLabel: dayLabel(d.day), starts: starts.size, boats: sails.size };
     });
@@ -490,7 +516,10 @@ export async function handleDays(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Res
 
 export interface DayBoat {
   fileId: string;
+  /** '' when the uploader gave only the boat's name. */
   sail: string;
+  /** The boat's name, or null. Label with src/data/logs/boat.ts boatLabel. */
+  name: string | null;
   boatClass: string | null;
   /** The uploader's email domain ("gmail.com"). */
   by: string;
@@ -531,17 +560,19 @@ export async function handleDay(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Resp
     const out: DayRace[] = [];
     for (const r of races) {
       const listed: DayBoat[] = [];
-      const seen: { sail: string; user: string }[] = [];
+      const seen: { boat: BoatId; user: string }[] = [];
       const es = entries
         .filter((e) => e.race_id === r.id && files.get(e.file_id)?.status === 'ok')
         .sort((a, b) => files.get(a.file_id)!.uploaded_at - files.get(b.file_id)!.uploaded_at || (a.file_id < b.file_id ? -1 : 1));
       for (const e of es) {
         const f = files.get(e.file_id)!;
-        const second = seen.some((x) => x.user !== f.user_id && sameBoat(x.sail, f.sail));
-        seen.push({ sail: f.sail, user: f.user_id });
+        const boat = boatOf(f, e);
+        const second = seen.some((x) => x.user !== f.user_id && sameBoat(x.boat, boat));
+        seen.push({ boat, user: f.user_id });
         listed.push({
           fileId: f.id,
           sail: f.sail,
+          name: boat.name ?? null,
           boatClass: f.boat_class,
           by: domains.get(f.user_id) ?? '',
           mine: f.user_id === user.id,

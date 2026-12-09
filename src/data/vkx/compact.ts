@@ -76,7 +76,7 @@ export interface PayloadHeader {
   /**
    * 'log': a boat-log upload without the feed (/api/logs, src/data/logs/payload.ts). Its ids are fixed
    * placeholders (event LOG_EVENT, div LOG_DIV, race = the gun as YYYYMMDDHHMM UTC, sn 0), `name` is
-   * absent, and the fields below are set. Absent on feed-matched uploads (/api/vkx).
+   * the boat's name if the uploader gave one, `sail` is '' if they gave only the name, and the fields below are set. Absent on feed-matched uploads (/api/vkx).
    */
   kind?: 'log';
   /** The class the uploader picked (src/data/classes.ts), if any. */

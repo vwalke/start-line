@@ -1511,19 +1511,30 @@ against a feed (there isn't one), so the trust rules below take its place.
 Renaming, merging and splitting days and starts, start lines from pings and
 feed linking come in later phases (their columns exist and stay NULL).
 
+**Areas.** Recall has two paths, and a **Regattas | Boat logs** tab bar under
+the masthead on every app and boat-log page switches between them (not on the
+landing page). Regattas (`/regattas`) is the regatta search, list and race
+views; Boat logs is every `/regattas/logs` page. The masthead names the area
+("Recall · Regattas", "Recall · Boat logs") in its own accent (blue for
+Regattas, green for Boat logs), with a one-line caption under it. Both follow
+`html[data-route]` in CSS, set before first paint, so nothing flickers;
+`src/areas.ts` puts `aria-current="page"` on the current tab. The tabs are
+plain links: Regattas is a page load, and Boat logs from inside a day goes
+back to the days without one. Signed out, the Boat logs tab still shows, and
+its pages show the sign-in card.
+
 **Pages** (`src/ui/logs/*.ts`, routed by `src/landing/route.ts` `routeOf`
-and the inline script in `index.html`): a **Boat logs** button next to
-the regatta picker (shown only when the paywall, and so sign-in, is on) opens
+and the inline script in `index.html`):
 
 | Path | |
 | --- | --- |
 | `/regattas/logs` | the days, newest first ("Annapolis, MD · Sun Dec 6 · 3 starts · 5 boats"), a place search and **Upload a boat log** |
 | `/regattas/logs/upload` | the upload flow |
-| `/regattas/logs/<dayId>` | that day's starts ("1:55 PM start · 4 boats", the class if any), each boat by sail number and class, "uploaded by a gmail.com sailor" (or "uploaded by you", with **remove**) |
-| `/regattas/logs/<dayId>/<raceId>` | the replay: every boat's track on an SVG plot (sinusoidal equal-area projection, north up, sail-number labels, the app's boat colors) and a scrubber from 5 min before the gun to the end, with each boat's position, SOG and heading at that moment |
+| `/regattas/logs/<dayId>` | that day's starts ("1:55 PM start · 4 boats", the class if any), each boat by its label ("Rhumb Line (USA 833)", else whichever was given) and class, "uploaded by a gmail.com sailor" (or "uploaded by you", with **remove**) |
+| `/regattas/logs/<dayId>/<raceId>` | the replay: every boat's track on an SVG plot (sinusoidal equal-area projection, north up, boat labels, the app's boat colors) and a scrubber from 5 min before the gun to the end, with each boat's position, SOG and heading at that moment |
 
-Every page starts with a breadcrumb back to the regattas ("‹ Regattas ›
-Boat logs › …"). Captions are one line; explanations sit behind a closed
+Inside a day or the upload, a breadcrumb leads back ("Boat logs ›
+Annapolis, MD › …"); the tabs lead to the regattas. Captions are one line; explanations sit behind a closed
 "How to read this". A race the server can't read or refuses comes back as a
 plain sentence (`UNREADABLE`, `REFUSED` in `functions/_logs.ts`), with the
 technical reason only in the response's `detail` or `problems`.
@@ -1554,7 +1565,8 @@ boat was early or over. Holes in a log aren't drawn or mentioned.
      timer … Recall can't sort it into races yet"), and nothing uploads.
 3. **Review**: each start (Eastern time, "estimated end" where so), the day
    and place it joins from `POST /api/logs/resolve` (or "a new place, named
-   after upload"), the sail number (required), the class (optional, from
+   after upload"), the boat's **Boat name** and **Sail number** (at least one;
+   the problem shows under both fields as you type once it's shown), the class (optional, from
    `src/data/classes.ts`) and the line "Shared with signed-in Recall users.
    Shown with your email domain only."
 4. **Upload**: one payload per start, with progress per start, then a done
@@ -1565,7 +1577,8 @@ payload (`src/data/logs/payload.ts`): 5 min before the gun to 2 min after
 the end, at full rate. The dock and harbor time never does, and the raw file
 is kept nowhere. Its header is the `kind: 'log'` variant: placeholder feed
 ids (event `boatlog`, division `log`, race = the gun as `YYYYMMDDHHMM` UTC,
-device sn 0), no `name`, plus `boatClass`, `endMs` and `estimatedEnd`.
+device sn 0), the boat's `name` if given (`sail` is `''` when only the name
+was), plus `boatClass`, `endMs` and `estimatedEnd`.
 `decodePayload` still reads the `/api/vkx` payloads as before.
 
 **Server** (`functions/_logs.ts`, `functions/api/logs/*`; static routes, so
@@ -1577,9 +1590,9 @@ other origins as the auth routes do.
 | Route | |
 | --- | --- |
 | `POST /api/logs/resolve` `{races:[{gunMs,lat,lon}]}` | for each, the day (id, name) and start (id, label, boats) it would join, or null for new. Never geocodes. |
-| `POST /api/logs/upload` | body = one gzipped payload, `application/octet-stream` (415 otherwise), ≤ 2 MB (413), 12 MB unpacked. Sail and class ride in the header. Returns `dayId`, `raceId`, `fileId`. |
+| `POST /api/logs/upload` | body = one gzipped payload, `application/octet-stream` (415 otherwise), ≤ 2 MB (413), 12 MB unpacked. Boat name, sail and class ride in the header. Returns `dayId`, `raceId`, `fileId`. |
 | `GET /api/logs/days[?q&before]` | days newest first, 30 a page: name, date, starts, boats. `q` matches the place, `before=YYYY-MM-DD` pages back (`next`). |
-| `GET /api/logs/day/<id>` | the day, its starts by gun, each start's boats (sail, class, uploader domain, `mine`, `second`, rate, span, estimated end, data URL) |
+| `GET /api/logs/day/<id>` | the day, its starts by gun, each start's boats (sail, name, class, uploader domain, `mine`, `second`, rate, span, estimated end, data URL) |
 | `GET /api/logs/data?race&file&h` | the payload. `h` is its SHA-256, so the URL is content-addressed; a stale `h` is 404. `cache-control: private, max-age=86400`, `Vary: Cookie`, never the edge cache. |
 | `DELETE /api/logs/file/<id>` | the owner removes the log (403 for anyone else) |
 
@@ -1617,16 +1630,23 @@ other origins as the auth routes do.
 - Other sailors see an uploader by their email's domain only, worked out at
   read time from `users.email`. No email or user id is ever returned for
   anyone else's log; your own are `mine: true`.
-- The sail number is typed by the uploader and tidied one way
-  (`src/data/logs/boat.ts`: trimmed, upper-cased, "usa833" → "USA 833").
-  No boat names, owners or crew are asked for or stored. Two sailors logging
-  the same sail in one start both show; the later one is labeled "second
-  log".
+- The boat is typed by the uploader: its name, its sail number, or both
+  (`src/data/logs/boat.ts`). The sail number is tidied one way (trimmed,
+  upper-cased, "usa833" → "USA 833"); the name keeps its case, with spaces
+  tidied. It's labeled "Rhumb Line (USA 833)" with both, else whichever
+  there is. A boat's name only: owners and crew are never asked for or
+  shown. No new column: the sail stays in `log_files.sail` (`''` for a name
+  alone) and the name goes in each entry's `log_entries.flags` JSON
+  (`boatName`); a new upload of the same file rewrites its other starts'
+  names to match. Logs from before names have no `boatName` and show by sail
+  number. One boat is one sail number, or with none, one name (any case).
+  Two sailors logging the same boat in one start both show; the later one is
+  labeled "second log".
 - Plausibility (`logPayloadProblems`, `src/data/vkx/validate.ts`), each a 422
   with a short reason: times strictly increasing, positions in range and not
   0,0, SOG ≤ 25 m/s and at most 0.1% of steps faster, rate ≤ 20 Hz, span
   1 min–5 h, gun inside the window, not in the future (10 min slack), header
-  agrees with the body, sail number valid, class on the list.
+  agrees with the body, a boat name or a sail number (each valid), class on the list.
 - One source file (its SHA-256) belongs to one sailor: another sailor
   sending it is 409 "already uploaded". The same sailor sending it again
   replaces that start's entry (no doubles); all its starts share one
@@ -2769,7 +2789,7 @@ usual plus the real `/api/vkx/*` handlers over an in-memory R2 bucket
 | `--fake-finish="USA 833@2026-09-11T13:32:30Z"` | **dev only:** patches the regatta document so J/70 Worlds R7 (no finishes in RaceSense) is listed, for screenshots. Clear localhost's site data afterwards: the patched document sits in Cache Storage. |
 | `--dev-user=<email>` | **dev only:** signs that user in on localhost page loads (a real session row and cookie in the in-memory D1), for the boat-log pages |
 | `--geocode=fixture` | **dev only:** names new boat-log days from the seed venues, else the fallback; never calls Nominatim |
-| `--seed-logs` | **dev only:** seeds a synthetic demo day (`tests/logsSeed.ts`): last Sunday off Annapolis, three J/70 starts with 3–5 boats (USA 833, USA 101 …), built from `tests/fixtures/vkx/ro-trim.vkx` shifted in place and time |
+| `--seed-logs` | **dev only:** seeds a synthetic demo day (`tests/logsSeed.ts`): last Sunday off Annapolis, three J/70 starts with 3–5 boats (USA 833, Second Wind (USA 101), Wild Goose …), built from `tests/fixtures/vkx/ro-trim.vkx` shifted in place and time |
 
 `npm run dev` alone has no upload routes, so the button shows "uploads
 unavailable". It has no paywall routes either: `/api/auth/me` doesn't answer

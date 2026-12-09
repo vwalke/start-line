@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import type { VkxLog, VkxTimerEvent } from '../src/data/vkx/parse';
 import { detectRaces, fixAt, RACE_END, RACE_START, type FoundRace } from '../src/data/logs/detect';
-import { logPayloadFor } from '../src/data/logs/payload';
+import { logPayloadFor, type LogBoat } from '../src/data/logs/payload';
 import { ORIGIN } from './paywallHelpers';
 
 export const START = RACE_START;
@@ -133,7 +133,7 @@ let srcN = 0;
 export const src = (tag?: string): { sha256: string; bytes: number } => ({ sha256: createHash('sha256').update(tag ?? `src${++srcN}`).digest('hex'), bytes: 123_456 });
 
 /** The gzipped payload of `log`'s race `i` (default the first). */
-export async function payloadOf(log: VkxLog, boat: { sail: string; boatClass?: string | null }, source = src(), i = 0): Promise<Uint8Array> {
+export async function payloadOf(log: VkxLog, boat: LogBoat, source = src(), i = 0): Promise<Uint8Array> {
   const r: FoundRace | undefined = detectRaces(log).races[i];
   if (!r) throw new Error('synth log has no race');
   const p = await logPayloadFor(log, r, boat, source);

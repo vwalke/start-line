@@ -1,12 +1,13 @@
 /**
  * One start's replay at /regattas/logs/<day>/<race>: every boat's track on an equal-area plot, north up, labeled by
- * sail number in the app's boat colors, with a scrubber from 5 minutes before the gun to the end showing each boat's
+ * name and sail number (boat.ts boatLabel) in the app's boat colors, with a scrubber from 5 minutes before the gun to the end showing each boat's
  * position, speed and heading. No Coach, ranks or start-line verdicts: these logs carry no course or line.
  */
 import { decodePayload, type PayloadTrack } from '../../data/vkx/compact';
 import { fetchLog, type DayBoat, type DayView } from '../../data/logs/api';
 import { fromGun, projection, stateAt, thinned, type Projection } from '../../data/logs/replay';
 import { easternClockSec, easternZone } from '../../data/logs/time';
+import { boatLabel } from '../../data/logs/boat';
 import { esc } from '../format';
 import { infoHtml } from '../info';
 import { logsPath } from './paths';
@@ -110,14 +111,14 @@ ${footHtml()}`;
       const s = stateAt(l.track, t);
       const [x, y] = proj.xy(s.lat, s.lon);
       marks.push(
-        `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})"><path class="logs-hull" d="M0,-9 L5,6 L0,3 L-5,6 Z" fill="${l.color}" transform="rotate(${s.hdg.toFixed(0)})" /><text class="logs-label" x="9" y="4">${esc(l.boat.sail)}</text></g>`,
+        `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})"><path class="logs-hull" d="M0,-9 L5,6 L0,3 L-5,6 Z" fill="${l.color}" transform="rotate(${s.hdg.toFixed(0)})" /><text class="logs-label" x="9" y="4">${esc(boatLabel(l.boat))}</text></g>`,
       );
       rows.push(
-        `<li><span class="logs-sw" style="background:${l.color}" aria-hidden="true"></span><strong>${esc(l.boat.sail)}</strong><span class="logs-num">${fmtSog(s.sog)}</span><span class="logs-num">${fmtHdg(s.hdg)}</span><span class="logs-pos">${fmtPos(s.lat, s.lon)}</span></li>`,
+        `<li><span class="logs-sw" style="background:${l.color}" aria-hidden="true"></span><strong>${esc(boatLabel(l.boat))}</strong><span class="logs-num">${fmtSog(s.sog)}</span><span class="logs-num">${fmtHdg(s.hdg)}</span><span class="logs-pos">${fmtPos(s.lat, s.lon)}</span></li>`,
       );
     }
     if (g) g.innerHTML = marks.join('');
-    readout.innerHTML = `<li class="logs-readout-head" aria-hidden="true"><span></span><span>Sail</span><span class="logs-num">Speed</span><span class="logs-num">Heading</span><span class="logs-pos">Position</span></li>${rows.join('')}`;
+    readout.innerHTML = `<li class="logs-readout-head" aria-hidden="true"><span></span><span>Boat</span><span class="logs-num">Speed</span><span class="logs-num">Heading</span><span class="logs-pos">Position</span></li>${rows.join('')}`;
     timeEl.textContent = `${easternClockSec(t)} ${zone} · ${fromGun(t, gun)}`;
     range.value = String(t);
     range.setAttribute('aria-valuetext', `${easternClockSec(t)} ${zone}, ${fromGun(t, gun)}`);

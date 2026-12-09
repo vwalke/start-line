@@ -85,11 +85,21 @@
             <circle cx="6" cy="6" r="1.2" fill="currentColor" />
           </svg>
         </button>
+        <!-- The area you're in (html[data-route], set before first paint): "Recall · Regattas" or "Recall · Boat logs", each
+             with its own caption and accent. The landing page shows the wordmark and the Regattas caption alone. -->
         <div class="masthead-title">
-          <h1 class="wordmark">Recall</h1>
+          <h1 class="wordmark">Recall<span class="masthead-area" data-area="regattas"><span class="masthead-sep"> · </span>Regattas</span><span class="masthead-area" data-area="logs"><span class="masthead-sep"> · </span>Boat logs</span></h1>
           <p class="tag">Replays and debriefs for RaceSense races.</p>
+          <p class="tag" data-area="logs">Replay starts from sailors’ own Vakaros logs.</p>
         </div>
       </div>
+      <!-- Recall's two paths (src/areas.ts marks the one you're on with aria-current). Hidden on the landing page. -->
+      <nav class="areas" aria-label="Recall areas">
+        <ul class="areas-inner">
+          <li><a class="area-tab" href="/regattas" data-area="regattas">Regattas</a></li>
+          <li><a class="area-tab" href="/regattas/logs" data-area="logs">Boat logs</a></li>
+        </ul>
+      </nav>
     </header>
 
     <!-- The landing page (`/` with no app parameters: src/landing/route.ts). Static, so it shows (and is crawlable) without
@@ -225,8 +235,6 @@
         </div>
         <label class="event">Event <select id="event" disabled><option>Loading…</option></select></label>
         <label class="race">Race <select id="race" disabled><option>—</option></select></label>
-        <!-- Shown by ui/app.ts only when sign-in is on: boat logs need an account (src/ui/logs/). -->
-        <a id="logs-link" class="logs-link" href="/regattas/logs" hidden><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M11.5 2.5H6a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 6 17.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5z M11.5 2.5v4h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M7.5 12.5c1.2-2.2 2.6-2.2 3.4-.4.7 1.6 1.6 1.4 2.1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>Boat logs</a>
       </div>
       <div id="notice" class="notice" role="status" hidden></div>
       <div id="status" class="status" aria-live="polite">Loading…</div>

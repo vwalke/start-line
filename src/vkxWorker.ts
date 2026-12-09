@@ -44,8 +44,8 @@ export type VkxWorkerRequest =
   | { id: number; type: 'encode'; eventId: string; division: string; picks: { raceId: string; sn: number; sail: string; name?: string }[] }
   /** Boat logs (src/ui/logs/upload.ts): the races in the parsed log, by its start timer. */
   | { id: number; type: 'detect' }
-  /** Boat logs: the payloads of the detected races picked (by gun), for this sail and class. */
-  | { id: number; type: 'packLogs'; guns: number[]; sail: string; boatClass?: string | null };
+  /** Boat logs: the payloads of the detected races picked (by gun), for this boat (name and/or sail) and class. */
+  | { id: number; type: 'packLogs'; guns: number[]; sail: string; name?: string | null; boatClass?: string | null };
 
 export type VkxWorkerResponse =
   | { id: number; type: 'progress'; message: string }
@@ -88,7 +88,7 @@ async function handle(req: VkxWorkerRequest): Promise<void> {
     for (const gun of req.guns) {
       const r = detection?.races.find((x) => x.gunMs === gun);
       if (!r) continue;
-      const p = await logPayloadFor(log, r, { sail: req.sail, boatClass: req.boatClass }, src);
+      const p = await logPayloadFor(log, r, { sail: req.sail, name: req.name, boatClass: req.boatClass }, src);
       if (!p) continue;
       out.push({ gunMs: gun, bytes: p.bytes.buffer.slice(p.bytes.byteOffset, p.bytes.byteOffset + p.bytes.byteLength) as ArrayBuffer, n: p.n });
     }

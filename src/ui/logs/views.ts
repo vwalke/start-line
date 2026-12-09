@@ -1,12 +1,14 @@
 /**
- * The boat-log pages' markup (pure; src/ui/logs/page.ts, upload.ts and replay.ts put it on screen). Sail numbers only,
- * never names; an uploader only as their email domain; times US Eastern. Every page starts with the breadcrumb back
- * to the regattas; captions are one line, and the explaining sits in a closed "How to read this" (ui/info.ts).
+ * The boat-log pages' markup (pure; src/ui/logs/page.ts, upload.ts and replay.ts put it on screen). Boats by name and
+ * sail number ("Rhumb Line (USA 833)"), never an owner or crew; an uploader only as their email domain; times US
+ * Eastern. The masthead's "Regattas | Boat logs" tabs (index.html) lead back to the regattas; a page inside a day
+ * starts with its breadcrumb under Boat logs. Captions are one line, and the explaining sits in a closed "How to read
+ * this" (ui/info.ts).
  */
 import type { DayListItem, DayView, Resolved, Uploaded } from '../../data/logs/api';
 import { dayLabel, easternClock, easternDay, easternZone, startLabel } from '../../data/logs/time';
 import { CLASS_LIST } from '../../data/classes';
-import { REGATTAS_PATH } from '../../landing/route';
+import { boatLabel } from '../../data/logs/boat';
 import { esc } from '../format';
 import { infoHtml } from '../info';
 import { logsPath } from './paths';
@@ -22,7 +24,6 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 
 const svg = (body: string, cls = 'logs-ic'): string => `<svg class="${cls}" viewBox="0 0 20 20" aria-hidden="true" focusable="false">${body}</svg>`;
 const ICON = {
-  back: svg('<path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />'),
   next: svg('<path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />', 'logs-ic logs-chev'),
   upload: svg('<path d="M10 13V3.5M6 7.5l4-4 4 4M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />'),
   file: svg(
@@ -36,14 +37,12 @@ const ICON = {
 
 type Crumb = { text: string; href?: string };
 
-/** Where you are under the regattas: "‹ Regattas › Boat logs › …". Regattas leaves the boat-log pages; the rest stay. */
+/** Where you are inside Boat logs: "Boat logs › Annapolis, MD › …". The tabs above lead back to the regattas. */
 export const crumbsHtml = (parts: Crumb[]): string => {
-  const all: (Crumb & { app?: boolean })[] = [{ text: 'Regattas', href: REGATTAS_PATH, app: true }, ...parts];
-  return `<nav class="logs-crumbs" aria-label="Breadcrumb"><ol>${all
+  if (parts.length < 2) return '';
+  return `<nav class="logs-crumbs" aria-label="Breadcrumb"><ol>${parts
     .map((p, i) => {
-      const inner = p.href
-        ? `<a href="${esc(p.href)}"${p.app ? ' class="logs-crumb-home"' : ' data-logs-nav'}>${p.app ? ICON.back : ''}${esc(p.text)}</a>`
-        : `<span aria-current="page">${esc(p.text)}</span>`;
+      const inner = p.href ? `<a href="${esc(p.href)}" data-logs-nav>${esc(p.text)}</a>` : `<span aria-current="page">${esc(p.text)}</span>`;
       return `<li>${i ? '<span class="logs-crumb-sep" aria-hidden="true">›</span>' : ''}${inner}</li>`;
     })
     .join('')}</ol></nav>`;
@@ -54,8 +53,8 @@ const UPLOAD_CRUMBS = crumbsHtml([LOGS_CRUMB, { text: 'Upload' }]);
 
 export const footHtml = (): string => `<p class="logs-foot">${esc(ATTRIBUTION)}. Times are US Eastern.</p>`;
 
-/** The days page's own crumbs (also its loading and error states). */
-export const homeCrumbsHtml = (): string => crumbsHtml([{ text: 'Boat logs' }]);
+/** The days page's own crumbs (also its loading and error states): none, the Boat logs tab says where you are. */
+export const homeCrumbsHtml = (): string => '';
 
 export const loadingHtml = (crumbs = homeCrumbsHtml()): string => `${crumbs}<p class="logs-muted logs-loading" role="status">Loading…</p>`;
 
@@ -73,7 +72,7 @@ const uploadBtn = (): string => `<a class="logs-btn" href="${logsPath({ kind: 'u
 const ABOUT_BULLETS = [
   "Each start comes from the race timer on a boat's Vakaros, so a day fills in as more boats upload.",
   'Guns within 30 seconds and 2 km of each other are one start. Starts on the same date within 25 km are one day.',
-  "Sail numbers are shown, never names. Other sailors see an uploader's email domain only.",
+  "Boats show by name and sail number, never an owner or crew. Other sailors see an uploader's email domain only.",
 ];
 
 export function signedOutHtml(canSignIn: boolean): string {
@@ -134,9 +133,9 @@ export function dayHtml(v: DayView, removing: string | null = null): string {
         .map(
           (b, i) => `<li>
   <span class="logs-sw" style="background:${boatColor(i)}" aria-hidden="true"></span>
-  <span class="logs-boat"><strong>${esc(b.sail)}</strong>${b.boatClass ? ` <span class="logs-class">${esc(b.boatClass)}</span>` : ''}${b.second ? ' <span class="chip">second log</span>' : ''}
+  <span class="logs-boat"><strong>${esc(boatLabel(b))}</strong>${b.boatClass ? ` <span class="logs-class">${esc(b.boatClass)}</span>` : ''}${b.second ? ' <span class="chip">second log</span>' : ''}
   <span class="logs-by">${esc(uploaderLine(b))}</span></span>
-  ${b.mine ? `<button type="button" class="logs-remove logs-btn-quiet" data-logs="remove" data-file="${esc(b.fileId)}" data-sail="${esc(b.sail)}"${removing === b.fileId ? ' disabled' : ''}>${removing === b.fileId ? 'Removing…' : 'Remove'}</button>` : ''}
+  ${b.mine ? `<button type="button" class="logs-remove logs-btn-quiet" data-logs="remove" data-file="${esc(b.fileId)}" data-boat="${esc(boatLabel(b))}"${removing === b.fileId ? ' disabled' : ''}>${removing === b.fileId ? 'Removing…' : 'Remove'}</button>` : ''}
 </li>`,
         )
         .join('');
@@ -170,9 +169,11 @@ export interface ReviewModel {
   fileName: string;
   races: ReviewRace[];
   over: number;
+  name: string;
   sail: string;
   boatClass: string;
-  sailError?: string;
+  /** The boat fields' problem (boat.ts checkBoat), shown under them. */
+  boatError?: { field: 'name' | 'sail' | 'both'; message: string };
   error?: string;
 }
 
@@ -180,6 +181,7 @@ const UPLOAD_BULLETS = [
   'Recall reads the file on your device and finds each start from the race timer on your Vakaros.',
   'Only the races leave your device, from 5 minutes before each gun to 2 minutes after the race ends. The sail out and the dock stay with you.',
   'Each start joins the day and start other boats uploaded, so you can replay them together.',
+  "Boats show by name and sail number. Put the boat's name, not an owner's or crew's.",
   SHARE_LINE,
 ];
 
@@ -236,6 +238,27 @@ function reviewRaceHtml(r: ReviewRace): string {
   <label class="logs-switch"><input type="checkbox" role="switch" data-logs="include" data-gun="${r.gunMs}"${r.include ? ' checked' : ''} /> Include anyway</label></li>`;
 }
 
+export const BOAT_HINT = 'Boat name, sail number, or both.';
+
+/** The boat's name and sail number, at least one; the problem sits under both fields, outside their labels. */
+export function boatFieldsHtml(m: Pick<ReviewModel, 'name' | 'sail' | 'boatError'>): string {
+  const e = m.boatError;
+  const bad = (f: 'name' | 'sail'): string => (e && (e.field === f || e.field === 'both') ? ' aria-invalid="true"' : '');
+  return `<fieldset class="logs-boat-set" aria-describedby="logs-boat-hint logs-boat-err">
+    <legend>Boat</legend>
+    <p id="logs-boat-hint" class="logs-hint">${esc(BOAT_HINT)}</p>
+    <div class="logs-fields">
+      <div class="logs-field"><label for="logs-name">Boat name</label>
+        <input id="logs-name" type="text" name="name" value="${esc(m.name)}" placeholder="Rhumb Line" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" data-logs="boat" aria-describedby="logs-boat-err"${bad('name')} />
+      </div>
+      <div class="logs-field"><label for="logs-sail">Sail number</label>
+        <input id="logs-sail" type="text" name="sail" value="${esc(m.sail)}" placeholder="USA 833" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" data-logs="boat" aria-describedby="logs-boat-err"${bad('sail')} />
+      </div>
+    </div>
+    <div id="logs-boat-err" class="logs-field-err" aria-live="polite">${e ? `<p class="logs-error">${esc(e.message)}</p>` : ''}</div>
+  </fieldset>`;
+}
+
 export function reviewHtml(m: ReviewModel): string {
   const found = m.races.filter((r) => !r.skip);
   const skipped = m.races.filter((r) => r.skip);
@@ -248,15 +271,12 @@ export function reviewHtml(m: ReviewModel): string {
   ${found.length ? `<ul class="logs-rvs">${found.map(reviewRaceHtml).join('')}</ul>` : ''}
   ${skipped.length ? `<ul class="logs-rvs">${skipped.map(reviewRaceHtml).join('')}</ul>` : ''}
   ${m.over ? `<p class="logs-muted">This file has ${plural(m.over, 'more start')} after these; Recall takes the first 12.</p>` : ''}
+  ${boatFieldsHtml(m)}
   <div class="logs-fields">
-    <label class="logs-field"><span>Sail number</span>
-      <input type="text" name="sail" value="${esc(m.sail)}" placeholder="USA 833" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"${m.sailError ? ' aria-invalid="true" aria-describedby="logs-sail-err"' : ''} />
-    </label>
-    <label class="logs-field"><span>Class <span class="logs-opt">(optional)</span></span>
-      <select name="boatClass"><option value="">Not set</option>${options}</select>
-    </label>
+    <div class="logs-field"><label for="logs-class">Class <span class="logs-opt">(optional)</span></label>
+      <select id="logs-class" name="boatClass"><option value="">Not set</option>${options}</select>
+    </div>
   </div>
-  ${m.sailError ? `<p id="logs-sail-err" class="logs-error" role="alert">${esc(m.sailError)}</p>` : ''}
   ${shareHtml()}
   ${m.error ? `<p class="logs-error" role="alert">${esc(m.error)}</p>` : ''}
   <div class="logs-actions">
@@ -287,7 +307,7 @@ export function progressHtml(rows: RaceProgress[]): string {
 </section>`;
 }
 
-export function doneHtml(o: { sail: string; done: Uploaded[]; failed: RaceProgress[] }): string {
+export function doneHtml(o: { boat: string; done: Uploaded[]; failed: RaceProgress[] }): string {
   const days = new Map<string, Uploaded>();
   for (const u of o.done) if (!days.has(u.dayId)) days.set(u.dayId, u);
   const replaced = o.done.reduce((s, u) => s + u.replaced, 0);
@@ -299,10 +319,10 @@ export function doneHtml(o: { sail: string; done: Uploaded[]; failed: RaceProgre
     .join('');
   return `${UPLOAD_CRUMBS}
 <section class="card logs-card logs-done">
-  <h2>${o.done.length ? `${esc(o.sail)} is up` : 'Nothing was uploaded'}</h2>
+  <h2>${o.done.length ? `${esc(o.boat)} is up` : 'Nothing was uploaded'}</h2>
   ${o.done.length ? `<p class="logs-caption logs-muted">${plural(o.done.length, 'start')} added.</p>` : ''}
   <ul class="logs-progress">${doneRows}${o.failed.map(failedRowHtml).join('')}</ul>
-  ${replaced ? `<p class="logs-muted">This replaced your earlier log of ${esc(o.sail)} in ${plural(replaced, 'start')}.</p>` : ''}
+  ${replaced ? `<p class="logs-muted">This replaced your earlier log of ${esc(o.boat)} in ${plural(replaced, 'start')}.</p>` : ''}
   <div class="logs-actions logs-actions-start">${links}<button type="button" class="logs-btn-quiet" data-logs="again">Upload another log</button></div>
 </section>`;
 }
