@@ -44,10 +44,10 @@ export function fullRateWant(d: BoatDrawing): FullRateWant | null {
 export const fullRateWants = (a: Pick<RaceAnalysis, 'drawings' | 'excluded'>): FullRateWant[] =>
   [...a.drawings, ...a.excluded.map((e) => e.drawing)].map(fullRateWant).filter((w): w is FullRateWant => w != null);
 
-/** Each wanted boat's full-rate track from MAP_PRE_MS before the gun to its last drawn fix, where it adds detail. */
-export function fullRateTracks(data: RaceData, wants: readonly FullRateWant[]): FullRateTrack[] {
+/** Each wanted boat's full-rate track from MAP_PRE_MS (or `preMs`) before the gun to its last drawn fix, where it adds detail. */
+export function fullRateTracks(data: RaceData, wants: readonly FullRateWant[], preMs = MAP_PRE_MS): FullRateTrack[] {
   const proj = raceProjection(data);
-  const t0 = data.gunMs - MAP_PRE_MS;
+  const t0 = data.gunMs - preMs;
   const out: FullRateTrack[] = [];
   for (const w of wants) {
     const b = data.boats.find((q) => q.id === w.id);

@@ -311,8 +311,8 @@ function startPlaceCol(key: string): Col {
   };
 }
 
-/** The start table: place, DTL (Vakaros and ours), late, line position, speed and TWA at the gun. */
-function startColumns(a: RaceAnalysis): Col[] {
+/** The start table: place, DTL (Vakaros and ours), late, line position, speed and TWA at the gun; `places` false: no finish or start place. */
+function startColumns(a: RaceAnalysis, places = true): Col[] {
   const hasVakaros = a.boats.some((b) => b.start && b.start.rcStatus !== 'none');
   const dtlCols: Col[] = hasVakaros
     ? [
@@ -350,15 +350,13 @@ function startColumns(a: RaceAnalysis): Col[] {
         },
       ];
   return [
-    finCol(a, 's.fin'),
-    boatCol(a, 's.boat'),
-    startPlaceCol('start'),
+    ...(places ? [finCol(a, 's.fin'), boatCol(a, 's.boat'), startPlaceCol('start')] : [boatCol(a, 's.boat')]),
     ...dtlCols,
     {
       key: 'late',
       head: 'Late<br><small>s</small>',
       title: 'Our DTL ÷ speed toward the line at the gun',
-      rank: (b) => (b.start?.startPlace != null ? b.start.lateS : null),
+      rank: (b) => (!places || b.start?.startPlace != null ? (b.start?.lateS ?? null) : null),
       better: 'low',
       sort: (b) => (b.start ? shownLateS(b.start) : null),
       first: 'asc',
@@ -418,8 +416,8 @@ const showsGybes = (kind: LegKind): boolean => kind !== 'upwind';
 
 const KIND_LABEL = { upwind: 'Upwind', downwind: 'Downwind' } as const;
 
-/** An upwind / downwind summary's columns, as a leg's; a partial summary is marked and never ▲/▼ or placed. */
-function summaryCols(kind: 'upwind' | 'downwind', hasHeel: boolean): Col[] {
+/** An upwind / downwind summary's columns, as a leg's; a partial summary is marked and never ▲/▼ or placed (`places` false: none is). */
+function summaryCols(kind: 'upwind' | 'downwind', hasHeel: boolean, places = true): Col[] {
   const id = kind === 'upwind' ? 'up' : 'dn';
   const label = KIND_LABEL[kind];
   const group = { id, label, title: `Every ${kind === 'upwind' ? 'beat' : 'run'} added up (reaches excluded)` };
@@ -489,15 +487,15 @@ function summaryCols(kind: 'upwind' | 'downwind', hasHeel: boolean): Col[] {
     },
     {
       key: `${id}.time`,
-      head: 'Time<br><small>place</small>',
-      title: `${label}: total time and place among boats that sailed every ${kind} leg`,
+      head: places ? 'Time<br><small>place</small>' : 'Time<br><small>m:ss</small>',
+      title: places ? `${label}: total time and place among boats that sailed every ${kind} leg` : `${label}: total time over every ${kind} leg`,
       group,
       rank: (b) => full(b)?.timeS,
       better: 'low',
       sort: (b) => S(b)?.timeS,
       first: 'asc',
       prec: 0 as const,
-      cell: val((s) => `${duration(s.timeS)} <small class="rk">${s.place != null ? ordinal(s.place) : s.complete ? '' : `partial ${s.legs}/${s.of}`}</small>`),
+      cell: val((s) => `${duration(s.timeS)} <small class="rk">${places && s.place != null ? ordinal(s.place) : s.complete ? '' : `partial ${s.legs}/${s.of}`}</small>`),
     },
     kind === 'upwind'
       ? {
@@ -528,9 +526,9 @@ function raceCount(b: BoatResult, f: (l: LegResult) => number): number | null {
   return ls.length ? ls.reduce((s, l) => s + f(l), 0) : null;
 }
 
-/** The legs table: start place, each leg, upwind / downwind, the race. */
-function legColumns(a: RaceAnalysis): Col[] {
-  const cols: Col[] = [finCol(a, 'fin'), boatCol(a, 'boat'), startPlaceCol('lstart')];
+/** The legs table: start place, each leg, upwind / downwind, the race; `places` false: no finish, start or rounding place. */
+function legColumns(a: RaceAnalysis, places = true): Col[] {
+  const cols: Col[] = places ? [finCol(a, 'fin'), boatCol(a, 'boat'), startPlaceCol('lstart')] : [boatCol(a, 'boat')];
   for (const leg of a.legs) {
     const i = leg.index;
     const group = { id: `L${i}`, label: leg.name, title: `${leg.name} to ${leg.to}` };
@@ -611,8 +609,8 @@ function legColumns(a: RaceAnalysis): Col[] {
       },
       {
         key: `L${i}.time`,
-        head: 'Time<br><small>place</small>',
-        title: `${leg.name}: leg time (m:ss) and place at ${leg.to}${gate ? '; Gate L/R: the gate buoy rounded, looking upwind' : ''}`,
+        head: places ? 'Time<br><small>place</small>' : 'Time<br><small>m:ss</small>',
+        title: `${leg.name}: leg time (m:ss)${places ? ` and place at ${leg.to}` : ''}${gate ? '; Gate L/R: the gate buoy rounded, looking upwind' : ''}`,
         group,
         sort: (b) => L(b)?.timeS,
         first: 'asc',
@@ -623,7 +621,7 @@ function legColumns(a: RaceAnalysis): Col[] {
           const t = duration(l.timeS);
           const side = gate?.get(b.id);
           const g = side ? ` <small class="gate" title="Rounded the ${side} buoy of the gate, looking upwind">${gateChip(side)}</small>` : '';
-          return `${t}${l.rankAtEnd ? ` <small class="rk">${ordinal(l.rankAtEnd)}</small>` : ''}${g}`;
+          return `${t}${places && l.rankAtEnd ? ` <small class="rk">${ordinal(l.rankAtEnd)}</small>` : ''}${g}`;
         },
       },
     );
@@ -650,7 +648,7 @@ function legColumns(a: RaceAnalysis): Col[] {
       });
     }
   }
-  for (const kind of ['upwind', 'downwind'] as const) if (a.legs.some((l) => l.kind === kind)) cols.push(...summaryCols(kind, a.hasHeel));
+  for (const kind of ['upwind', 'downwind'] as const) if (a.legs.some((l) => l.kind === kind)) cols.push(...summaryCols(kind, a.hasHeel, places));
   const race = { id: 'race', label: 'Race', title: 'Gun to finish' };
   const tacks = (b: BoatResult) => raceCount(b, (l) => l.tacks);
   const gybes = (b: BoatResult) => raceCount(b, (l) => l.gybes);
@@ -667,15 +665,15 @@ function legColumns(a: RaceAnalysis): Col[] {
     },
     {
       key: 'race',
-      head: 'Time<br><small>finish</small>',
-      title: 'Race time, and finish time (race local time)',
+      head: places ? 'Time<br><small>finish</small>' : 'Time<br><small>m:ss</small>',
+      title: places ? 'Race time, and finish time (race local time)' : 'Gun to the boat’s own finish: its Vakaros race timer stopped',
       group: race,
       rank: (b) => b.raceTimeS,
       better: 'low',
       sort: (b) => b.raceTimeS,
       first: 'asc',
       prec: 0 as const,
-      cell: (b) => `${duration(b.raceTimeS)}<span class="sub">${localTime(b.finishMs, a.meta.tzOffsetMs)}</span>`,
+      cell: (b) => (places ? `${duration(b.raceTimeS)}<span class="sub">${localTime(b.finishMs, a.meta.tzOffsetMs)}</span>` : duration(b.raceTimeS)),
     },
     {
       key: 'sog',
@@ -818,13 +816,18 @@ function renderTable(a: RaceAnalysis, cols: Col[], id: TableId, highlight: strin
   return `<table class="metrics ${id}${ranks ? ' ranked' : ''}" data-table="${id}"><thead>${header(cols, sort, by)}</thead><tbody>${rows}${excludedRow(a, cols, highlight, !!ranks, sortKey)}</tbody></table>`;
 }
 
+/** The tables' variants: `places` false (boat logs, which carry no results) leaves out every finish, start and rounding place. */
+export interface TableOptions {
+  places?: boolean;
+}
+
 /** The start table (notes: `startNotesHtml`, rendered outside its scroller). */
-export const startTable = (a: RaceAnalysis, highlight: string | null, sort: SortState | null = null): string =>
-  renderTable(a, startColumns(a), 'start', highlight, sort);
+export const startTable = (a: RaceAnalysis, highlight: string | null, sort: SortState | null = null, o: TableOptions = {}): string =>
+  renderTable(a, startColumns(a, o.places ?? true), 'start', highlight, sort);
 
 /** The legs table (notes: `legsNotesHtml`). */
-export const legsTable = (a: RaceAnalysis, highlight: string | null, sort: SortState | null = null): string =>
-  renderTable(a, legColumns(a), 'legs', highlight, sort);
+export const legsTable = (a: RaceAnalysis, highlight: string | null, sort: SortState | null = null, o: TableOptions = {}): string =>
+  renderTable(a, legColumns(a, o.places ?? true), 'legs', highlight, sort);
 
 /** A picked boat that isn't racing: one unranked row at the foot, whatever the sort; no ▲/▼ marks, Rank "—". */
 function excludedRow(a: RaceAnalysis, cols: Col[], highlight: string | null, ranked: boolean, sortKey: string | null = null): string {
