@@ -1,9 +1,9 @@
 /**
  * Place names past the plain city lookup (functions/_geocode.ts): points off the shore, water bodies, a village
- * beside a city, and the retry bookkeeping. Nominatim is always mocked (tests/nominatimFixture.ts or inline).
+ * beside a city, and the per-upload budget. Nominatim is always mocked (tests/nominatimFixture.ts or inline).
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { claimRetry, doneRetry, fallbackPlace, GEOCODE_GAP_MS, isFallbackPlace, PLACE_RETRY_MS, PROBE_BEARINGS, PROBE_RINGS_KM, placeFromNominatim, placeName, resetGeocoder } from '../functions/_geocode';
+import { BUDGET_MS, fallbackPlace, GEOCODE_GAP_MS, isFallbackPlace, MAX_UPLOAD_CALLS, newBudget, PROBE_BEARINGS, PROBE_RING_KM, offsetPoint, placeFromNominatim, placeName, resetGeocoder } from '../functions/_geocode';
 import { venueAt } from '../src/data/logs/venues';
 import { ATLANTIC, DANIA_BEACH, FORT_LAUDERDALE, HOLLYWOOD, OFFSHORE, fixtureAnswer, fixtureNominatim } from './nominatimFixture';
 
@@ -33,23 +33,28 @@ function byPoint(answer: (lat: number, lon: number, zoom: number) => unknown, c:
 }
 
 const deps = (c: Clock, f: typeof fetch, probe = true) => ({ fetch: f, now: c.now, sleep: c.sleep, probe });
+const zooms = (urls: URL[]) => urls.map((u) => u.searchParams.get('zoom'));
 
 beforeEach(() => resetGeocoder());
 
 describe('offshore', () => {
-  it('no settlement at the point, then the probes toward shore find Dania Beach, Hollywood and Fort Lauderdale: "Off Fort Lauderdale, FL"', async () => {
+  it('no settlement at the point, which is over water; the ring toward shore finds Dania Beach, Hollywood and Fort Lauderdale: "Off Fort Lauderdale, FL"', async () => {
     const c = clock();
     const { f, urls } = byPoint(fixtureAnswer, c);
     const got = await placeName(OFFSHORE.lat, OFFSHORE.lon, deps(c, f));
     expect(got).toEqual({ name: 'Off Fort Lauderdale, FL', source: 'nominatim' });
-    // The point (Broward County's waters: county and state, no city), then the 3 km ring, which found settlements.
-    expect(urls).toHaveLength(1 + PROBE_BEARINGS.length);
-    const ring = urls.slice(1).map((u) => fixtureAnswer(Number(u.searchParams.get('lat')), Number(u.searchParams.get('lon')), 10));
+    // The point (Broward County's waters: county and state, no city), one street-level look there (no land
+    // address: water), then the 5 km ring, every probe of it: the best-known settlement wins, not the first.
+    expect(zooms(urls)).toEqual(['10', '18', ...PROBE_BEARINGS.map(() => '10')]);
+    expect(urls.length).toBeLessThanOrEqual(MAX_UPLOAD_CALLS);
+    const ring = urls.slice(2).map((u) => fixtureAnswer(Number(u.searchParams.get('lat')), Number(u.searchParams.get('lon')), 10));
     // The nearest settlement (due west) is Dania Beach; Hollywood is in the ring too; Fort Lauderdale is named.
     expect(ring[PROBE_BEARINGS.indexOf(270)]).toBe(DANIA_BEACH);
     expect(ring).toContain(HOLLYWOOD);
     expect(ring).toContain(FORT_LAUDERDALE);
-    expect(urls.slice(1).every((u) => u.searchParams.get('extratags') === '1' && u.searchParams.get('zoom') === '10')).toBe(true);
+    const west = offsetPoint(OFFSHORE.lat, OFFSHORE.lon, PROBE_RING_KM, 270);
+    expect(Number(urls[2 + PROBE_BEARINGS.indexOf(270)].searchParams.get('lon'))).toBeCloseTo(west.lon, 4);
+    expect(urls.slice(2).every((u) => u.searchParams.get('extratags') === '1')).toBe(true);
     // At most one request a second.
     for (let i = 1; i < c.at.length; i++) expect(c.at[i] - c.at[i - 1]).toBeGreaterThanOrEqual(GEOCODE_GAP_MS);
     console.log(`[offshore example] ${OFFSHORE.lat}° N, ${-OFFSHORE.lon}° W reads "${got.name}" (${urls.length} mocked Nominatim calls)`);
@@ -70,19 +75,20 @@ describe('offshore', () => {
     expect((await placeName(OFFSHORE.lat, OFFSHORE.lon, deps(c, f))).name).toBe('Off Fort Lauderdale, FL');
   });
 
-  it('goes out ring by ring, stopping at the first that names a settlement', async () => {
+  it('a point over a named water body reads "Off …" with no street-level look', async () => {
     const c = clock();
-    // Land only 10+ km west: the 3 km ring finds nothing, the 8 km ring nothing, the 15 km ring Hollywood.
-    const { f, urls } = byPoint((_lat, lon) => (lon < OFFSHORE.lon - 0.1 ? HOLLYWOOD : NOTHING), c);
-    expect((await placeName(OFFSHORE.lat, OFFSHORE.lon, deps(c, f))).name).toBe('Off Hollywood, FL');
-    expect(urls).toHaveLength(1 + PROBE_RINGS_KM.length * PROBE_BEARINGS.length);
+    const lake = { name: 'Lake Okeechobee', category: 'natural', type: 'water', addresstype: 'water', address: { county: 'Glades County', ...FL } };
+    const clewiston = { name: 'Clewiston', addresstype: 'city', address: { city: 'Clewiston', ...FL } };
+    const { f, urls } = byPoint((lat, lon) => (lat === 26.9 && lon === -80.8 ? lake : lon < -80.82 ? clewiston : lake), c);
+    expect((await placeName(26.9, -80.8, deps(c, f))).name).toBe('Off Clewiston, FL');
+    expect(zooms(urls)).toEqual(['10', ...PROBE_BEARINGS.map(() => '10')]);
   });
 
-  it('only a water body: "Atlantic, off Florida"', async () => {
+  it('a ring with no settlement: the water body, "Atlantic, off Florida"', async () => {
     const c = clock();
     const { f, urls } = byPoint(() => ({ ...ATLANTIC, address: { ocean: 'Atlantic Ocean', ...FL } }), c);
     expect(await placeName(27.5, -79.2, deps(c, f))).toEqual({ name: 'Atlantic, off Florida', source: 'nominatim' });
-    expect(urls).toHaveLength(1 + PROBE_RINGS_KM.length * PROBE_BEARINGS.length);
+    expect(urls).toHaveLength(1 + PROBE_BEARINGS.length);
   });
 
   it('a bay keeps its name with the state code; a water body with no region is named alone', async () => {
@@ -93,7 +99,7 @@ describe('offshore', () => {
     expect((await placeName(30, -60, deps(c, byPoint(() => ATLANTIC, c).f))).name).toBe('Atlantic Ocean');
   });
 
-  it('the county only when the probes and the water find nothing; the coordinates last', async () => {
+  it('the county only when the ring and the water find nothing; the coordinates last', async () => {
     const c = clock();
     expect((await placeName(24.6, -81.2, deps(c, byPoint(() => ({ address: { county: 'Monroe County', ...FL } }), c).f))).name).toBe('Monroe County, FL');
     resetGeocoder();
@@ -109,6 +115,80 @@ describe('offshore', () => {
     }) as typeof fetch;
     expect((await placeName(OFFSHORE.lat, OFFSHORE.lon, deps(c, f))).source).toBe('fallback');
     expect(n).toBe(1);
+  });
+});
+
+describe('the place name on land with no settlement', () => {
+  /** Inland from the fixture's shore: a county answer at city level, a road at street level. */
+  const INLAND = { lat: 26.07, lon: -80.2 };
+  const county = { name: 'Broward County', category: 'boundary', type: 'administrative', addresstype: 'county', address: { county: 'Broward County', ...FL } };
+  const road = { name: 'Griffin Road', category: 'highway', type: 'primary', addresstype: 'road', address: { road: 'Griffin Road', county: 'Broward County', ...FL } };
+  const answer = (z18: unknown) => (lat: number, lon: number, zoom: number) =>
+    lat === INLAND.lat && lon === INLAND.lon ? (zoom === 18 ? z18 : county) : lat > INLAND.lat + 0.01 ? FORT_LAUDERDALE : lat < INLAND.lat - 0.01 ? HOLLYWOOD : DANIA_BEACH;
+
+  it('reads as the city the ring finds, with no "Off"', async () => {
+    const c = clock();
+    const { f, urls } = byPoint(answer(road), c);
+    expect(await placeName(INLAND.lat, INLAND.lon, deps(c, f))).toEqual({ name: 'Fort Lauderdale, FL', source: 'nominatim' });
+    expect(zooms(urls)).toEqual(['10', '18', ...PROBE_BEARINGS.map(() => '10')]);
+  });
+
+  it('when the street-level look fails, "Off" is not guessed', async () => {
+    const c = clock();
+    const base = byPoint(answer(road), c).f;
+    const f = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      new URL(String(input)).searchParams.get('zoom') === '18' ? new Response('busy', { status: 503 }) : base(input, init)) as typeof fetch;
+    expect((await placeName(INLAND.lat, INLAND.lon, deps(c, f))).name).toBe('Fort Lauderdale, FL');
+  });
+
+  it('a street-level answer with no land address (a county\'s waters) is water', async () => {
+    const c = clock();
+    const { f } = byPoint(answer(county), c);
+    expect((await placeName(INLAND.lat, INLAND.lon, deps(c, f))).name).toBe('Off Fort Lauderdale, FL');
+  });
+});
+
+describe('one upload\'s budget', () => {
+  it(`at most ${MAX_UPLOAD_CALLS} calls across every name the upload asks for`, async () => {
+    const c = clock();
+    const { f, urls } = byPoint(fixtureAnswer, c);
+    const budget = newBudget(c.now());
+    // The new day's quick lookup, then its rename: the point is asked once.
+    expect((await placeName(OFFSHORE.lat, OFFSHORE.lon, { ...deps(c, f, false), budget })).source).toBe('fallback');
+    expect((await placeName(OFFSHORE.lat, OFFSHORE.lon, { ...deps(c, f), budget })).name).toBe('Off Fort Lauderdale, FL');
+    expect(urls).toHaveLength(MAX_UPLOAD_CALLS);
+    expect(budget.left).toBe(0);
+    // An older day after that: nothing left, so no call, and it keeps its coordinates.
+    expect(await placeName(26.2, -80.09, { ...deps(c, f), budget })).toEqual({ name: fallbackPlace(26.2, -80.09), source: 'fallback' });
+    expect(urls).toHaveLength(MAX_UPLOAD_CALLS);
+  });
+
+  it(`stops at ${BUDGET_MS / 1000} s, waits included, and names what it found`, async () => {
+    const c = clock();
+    // Each answer takes 4 s: the budget allows a few probes, then the normal order (here the water body).
+    const { f: base, urls } = byPoint((lat, lon) => (lat === 27.5 && lon === -79.2 ? ATLANTIC : NOTHING), c);
+    const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await base(input, init);
+      await c.sleep(4_000);
+      return res;
+    }) as typeof fetch;
+    const t0 = c.now();
+    expect((await placeName(27.5, -79.2, deps(c, f))).name).toBe('Atlantic Ocean');
+    expect(urls.length).toBeLessThan(1 + PROBE_BEARINGS.length);
+    expect(c.now() - t0).toBeLessThanOrEqual(BUDGET_MS + 4_000);
+  });
+
+  it('aborts a call that outlasts the budget', async () => {
+    let signal: AbortSignal | undefined;
+    const hang = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        signal = init?.signal ?? undefined;
+        signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      })) as typeof fetch;
+    const t = 5_000_000;
+    const budget = { ...newBudget(t), until: t + 600 };
+    expect((await placeName(41.49, -71.31, { fetch: hang, now: () => t, budget })).source).toBe('fallback');
+    expect(signal?.aborted).toBe(true);
   });
 });
 
@@ -159,21 +239,10 @@ describe('on land', () => {
   });
 });
 
-describe('retrying a fallback name', () => {
+describe('a fallback name', () => {
   it('knows a fallback by its pattern, and nothing else', () => {
     expect(isFallbackPlace(fallbackPlace(26.07, -80.1))).toBe(true);
     expect(isFallbackPlace(fallbackPlace(-33.86, 151.21))).toBe(true);
     for (const n of ['Off Fort Lauderdale, FL', 'Annapolis, MD', 'Near Annapolis', 'Atlantic, off Florida']) expect(isFallbackPlace(n)).toBe(false);
-  });
-
-  it('a day at most once per PLACE_RETRY_MS, and one rename at a time', () => {
-    expect(claimRetry('d1', 0)).toBe(true);
-    expect(claimRetry('d2', 1)).toBe(false); // d1's rename still runs
-    doneRetry();
-    expect(claimRetry('d1', 1_000)).toBe(false);
-    expect(claimRetry('d2', 1_000)).toBe(true);
-    doneRetry();
-    expect(claimRetry('d1', PLACE_RETRY_MS)).toBe(true);
-    doneRetry();
   });
 });

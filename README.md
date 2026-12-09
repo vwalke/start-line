@@ -1629,7 +1629,7 @@ other origins as the auth routes do.
 | `GET /api/logs/days[?q&before]` | days newest first, 30 a page: name, date, starts, boats. `q` matches the place, `before=YYYY-MM-DD` pages back (`next`). |
 | `GET /api/logs/day/<id>` | the day, its starts by gun, each start's boats (sail, name, class, uploader domain, `mine`, `second`, rate, span, estimated end, data URL) |
 | `GET /api/logs/data?race&file&h` | the payload. `h` is its SHA-256, so the URL is content-addressed; a stale `h` is 404. `cache-control: private, max-age=86400`, `Vary: Cookie`, never the edge cache. |
-| `GET /api/logs/mine` | the signed-in sailor's own logs only (filtered on the session's user server-side), newest upload first, up to 500: file id, sail, name, class, upload time, its day, and its starts (id, day id, label). No user id or email. 401 signed out. Behind **Your logs** (`/regattas/logs/mine`), linked from the days page, where each log opens its day or a start and has Remove. |
+| `GET /api/logs/mine` | the signed-in sailor's own logs only (filtered on the session's user server-side), newest upload first, up to 500 (`capped: 500` when there may be more, and the page says "Showing your 500 most recent logs."): file id, sail, name, class, upload time, its day, and its starts (id, day id, label). No user id or email. 401 signed out. Behind **Your logs** (`/regattas/logs/mine`), linked from the days page, where each log opens its day or a start and has Remove. |
 | `DELETE /api/logs/file/<id>` | the owner removes the log (403 for anyone else) |
 
 **Days, places and starts** (`src/data/logs/{time,geo,group,venues}.ts`,
@@ -1654,25 +1654,35 @@ other origins as the auth routes do.
   (`zoom=8`), so a small suburb reads as the city beside it; a town or city
   is kept (Annapolis stays Annapolis); (3) else a suburb-level name;
   (4) else "Near 38.97° N, 76.48° W" for now.
-- A day named "Near …°" (the pattern; no new column) is **renamed lazily**:
-  right after the upload that made it, and when the days list or the day is
-  read, at most one day a request, each day at most every 10 minutes, one at
-  a time per isolate, after the response (`waitUntil`). A rename also probes
-  toward shore: rings at 3, 8 and 15 km in 8 directions, stopping at the
-  first ring with a settlement, whose **best-known** one wins (city over town
-  over village, then Nominatim's importance, then population), so a race
-  2 miles off Dania Beach reads "Off Fort Lauderdale, FL". Then a named
-  water body ("Atlantic, off Florida", "Chesapeake Bay, MD"), then the county
-  (after the probes, since Florida's counties reach offshore). A rename that
-  finds nothing keeps the old name.
+- A day named "Near …°" (the pattern; no new column) is renamed **only
+  during an upload**, after its response (`waitUntil`): the day that upload
+  made, then at most one older "Near …°" day (the day it joined if that is
+  one, else one at random). Reads (the days list, a day) never geocode. A
+  rename also probes toward shore: one ring 5 km out in 8 directions, every
+  probe of it, whose **best-known** settlement wins (city over town over
+  village, then Nominatim's importance, then population), not the nearest.
+  It reads "Off Fort Lauderdale, FL" only when the point itself is over water
+  (the answer there names a water body or has no address, or one
+  street-level lookup there, `zoom=18`, finds no land address); a land point
+  reads plainly "Fort Lauderdale, FL". So a race 2 miles off Dania Beach
+  reads "Off Fort Lauderdale, FL". Then a named water body ("Atlantic, off
+  Florida", "Chesapeake Bay, MD"), then the county (after the probes, since
+  Florida's counties reach offshore). A rename that finds nothing keeps the
+  old name, and one that finds a name sets it only where the place is still
+  that fallback.
 - **Nominatim's usage policy:** server-side only (never from the browser,
-  never on resolve), an identifying User-Agent (Recall's UA plus a
-  contact URL), at most one request a second per isolate (a new day's quick
+  never on resolve or any read), an identifying User-Agent (Recall's UA plus
+  a contact URL), at most one request a second per isolate (a new day's quick
   lookup within 1 s of the last call uses the fallback rather than wait; a
-  rename waits its turn), at most 24 probes and 25 s for one name, a 3 s
-  timeout each, and names cached per 0.01° cell (edge cache for 30 days,
-  plus a per-isolate map; fallbacks never). The attribution line is on every
-  boat-log page.
+  rename waits its turn), and **at most 10 calls and 20 s per upload** across
+  everything it names (the quick lookup, the street-level look, the ring,
+  any `zoom=8` lookup and the older day's rename share one budget; a repeated
+  query is answered from the budget; each fetch is aborted when the budget's
+  time runs out, or after 3 s). Names are cached per 0.01° cell (edge cache
+  for 30 days, plus a per-isolate map; fallbacks never). The spacing isn't
+  coordinated across isolates (the edge cache is per data center with no
+  atomic lock); uploads are rare and the cap bounds each one. The
+  attribution line is on every boat-log page.
 
 **Trust without the feed:**
 

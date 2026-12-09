@@ -45,7 +45,6 @@ const ALIASES: Record<string, string> = {
   melgesic37: 'ic37',
   // ClubSwan 28: the class's short name and the names it goes by.
   cs28: 'clubswan28',
-  swan28: 'clubswan28',
 };
 
 /** A class's DIMS / KITES key: its normalized name, or what that name is another name for ("CS28" → "clubswan28"). */
@@ -105,7 +104,7 @@ const KITES: Record<string, KiteKind> = {
   viper640: 'asym',
   cape31: 'asym',
   ic37: 'asym',
-  // A spinnaker set from the bowsprit (class rules C.9.6 and the 87 m² spinnaker limit),
+  // An asymmetric kite, as confirmed by the class (Vann). Class rules:
   // https://www.nautorswan.com/w1/wp-content/uploads/2026/02/10-ClubSwan28-Class-Rules-2026.v6.pdf
   clubswan28: 'asym',
   etchells: 'sym',

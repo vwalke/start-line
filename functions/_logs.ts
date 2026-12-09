@@ -21,7 +21,7 @@ import { countRateHit, type D1Like, type UserRow } from './_authDb';
 import { notSameOrigin } from './_auth';
 import { jsonOut, viewerOf, type PaywallEnv } from './_paywall';
 import { MAX_UPLOAD_BYTES, PAYLOAD_TYPE, readCapped, type R2BucketLike } from './_vkx';
-import { claimRetry, doneRetry, isFallbackPlace, placeName, type GeocodeDeps } from './_geocode';
+import { isFallbackPlace, newBudget, placeName, type GeocodeBudget, type GeocodeDeps } from './_geocode';
 import { PayloadError, decodePayloadRaw, gunzip, sha256Hex, type PayloadTrack } from '../src/data/vkx/compact';
 import { logPayloadProblems } from '../src/data/vkx/validate';
 import { MAX_RACES_PER_FILE, fixAt } from '../src/data/logs/detect';
@@ -41,7 +41,7 @@ export interface LogsDeps {
   cache?: Cache | null;
   /**
    * A day's place name; the default is functions/_geocode.ts placeName (a quick lookup for a new day, a full one with
-   * shore probes for a rename). The dev mock's `--geocode=fixture` sets it.
+   * shore probes for a rename), sharing the upload's call budget. The dev mock's `--geocode=fixture` sets it.
    */
   place?: (lat: number, lon: number, o: { rename: boolean }) => Promise<string>;
   /** Waits between Nominatim calls in a rename; tests advance a fake clock. */
@@ -330,6 +330,7 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
       if (n > (deps.dailyLimit ?? DAILY_UPLOADS)) return fail(429, 'limit', `That's ${deps.dailyLimit ?? DAILY_UPLOADS} races today, the daily limit. Try again tomorrow.`);
     }
 
+    const budget = newBudget(now);
     const gun = h.gunMs;
     const at = fixAt({ n: track.t.length, t: track.t, lat: track.lat, lon: track.lon }, gun);
     const affected = new Set<string>();
@@ -344,16 +345,16 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
 
     const date = easternDay(gun);
     let day = joinDay(await all<DayRow>(db, `SELECT ${DAY_COLS} FROM log_days WHERE day = ?`, date), at);
+    let created: DayRow | null = null;
     if (!day) {
       const c = dayCenter(at);
-      const place = await nameOf(ctx, deps, c.lat, c.lon, false);
+      const place = await nameOf(ctx, deps, budget, c.lat, c.lon, false);
       day = { id: newLogId(), day: date, lat: c.lat, lon: c.lon, place, title: null, created_at: now };
       await db
         .prepare('INSERT INTO log_days (id, day, lat, lon, place, title, title_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(day.id, day.day, day.lat, day.lon, day.place, null, null, now, now)
         .run();
-      // Named by its coordinates (Nominatim busy, down, or the point is offshore): the full lookup, after the response.
-      await renameLater(ctx, deps, db, [day], now);
+      created = day;
     }
 
     const races = await all<RaceRow>(db, `SELECT ${RACE_COLS} FROM log_races WHERE day_id = ?`, day.id);
@@ -414,6 +415,7 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     affected.add(race.id);
     await recomputeAll(db, affected);
     await dropEmptyFiles(db, touchedFiles);
+    await renameOnUpload(ctx, deps, db, budget, created, day);
     const after = await db.prepare(`SELECT ${RACE_COLS} FROM log_races WHERE id = ?`).bind(race.id).first<RaceRow>();
     return ok({
       dayId: day.id,
@@ -426,31 +428,48 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
   });
 }
 
-const geocodeDeps = (ctx: LogsCtx, deps: LogsDeps): GeocodeDeps => ({ fetch: deps.fetch, now: deps.now, sleep: deps.sleep, cache: deps.cache ?? null, origin: new URL(ctx.request.url).origin });
+const geocodeDeps = (ctx: LogsCtx, deps: LogsDeps, budget: GeocodeBudget): GeocodeDeps => ({
+  fetch: deps.fetch,
+  now: deps.now,
+  sleep: deps.sleep,
+  cache: deps.cache ?? null,
+  origin: new URL(ctx.request.url).origin,
+  budget,
+});
 
 /** A day's place name: a quick lookup for a new day, the full one (shore probes, waiting its turn) for a rename. */
-const nameOf = async (ctx: LogsCtx, deps: LogsDeps, lat: number, lon: number, rename: boolean): Promise<string> =>
-  deps.place ? deps.place(lat, lon, { rename }) : (await placeName(lat, lon, { ...geocodeDeps(ctx, deps), probe: rename })).name;
+const nameOf = async (ctx: LogsCtx, deps: LogsDeps, budget: GeocodeBudget, lat: number, lon: number, rename: boolean): Promise<string> =>
+  deps.place ? deps.place(lat, lon, { rename }) : (await placeName(lat, lon, { ...geocodeDeps(ctx, deps, budget), probe: rename })).name;
+
+/** Older days named by their coordinates an upload looks among: every "Near …" place sorts from 'Near ' to 'Near!'. */
+const OLD_FALLBACK_SCAN = 50;
 
 /**
- * A day still named by its coordinates (isFallbackPlace: Nominatim was busy or down, or the quick lookup found no
- * settlement) is named again, lazily: when an upload makes it, or when a list or the day is read. At most one day a
- * request, each day at most once per PLACE_RETRY_MS and one rename at a time per isolate (functions/_geocode.ts
- * claimRetry), so reads never hammer Nominatim. It runs after the response (waitUntil) where there is one. A rename
- * that finds only coordinates again keeps the old name; one that finds a name sets it, unless the place changed meanwhile.
+ * Days still named by their coordinates (isFallbackPlace: Nominatim was busy or down, or the quick lookup found no
+ * settlement) are named again only here, during an upload and after its response (waitUntil): the day it created,
+ * then at most one older such day (the day it joined if that is one, else one at random, so none is stuck behind
+ * another). Both share the upload's budget (functions/_geocode.ts MAX_UPLOAD_CALLS), and reads never geocode. A
+ * rename that finds only coordinates again keeps the old name; one that finds a name sets it only where the place
+ * is still that fallback, so a good name is never overwritten.
  */
-async function renameLater(ctx: LogsCtx, deps: LogsDeps, db: D1Like, days: readonly Pick<DayRow, 'id' | 'lat' | 'lon' | 'place'>[], now: number): Promise<void> {
-  const day = days.find((d) => isFallbackPlace(d.place) && claimRetry(d.id, now));
-  if (!day) return;
+async function renameOnUpload(ctx: LogsCtx, deps: LogsDeps, db: D1Like, budget: GeocodeBudget, created: DayRow | null, joined: DayRow): Promise<void> {
+  const rename = async (day: Pick<DayRow, 'id' | 'lat' | 'lon' | 'place'>): Promise<void> => {
+    const name = await nameOf(ctx, deps, budget, day.lat, day.lon, true);
+    if (!name || isFallbackPlace(name)) return;
+    await db.prepare('UPDATE log_days SET place = ?, updated_at = ? WHERE id = ? AND place = ?').bind(name, (deps.now ?? Date.now)(), day.id, day.place).run();
+  };
   const run = (async () => {
     try {
-      const name = await nameOf(ctx, deps, day.lat, day.lon, true);
-      if (!name || isFallbackPlace(name)) return;
-      await db.prepare('UPDATE log_days SET place = ?, updated_at = ? WHERE id = ? AND place = ?').bind(name, (deps.now ?? Date.now)(), day.id, day.place).run();
+      if (created && isFallbackPlace(created.place)) await rename(created);
+      let old: DayRow | undefined = !created && isFallbackPlace(joined.place) ? joined : undefined;
+      if (!old) {
+        const rows = await all<DayRow>(db, `SELECT ${DAY_COLS} FROM log_days WHERE place >= ? AND place < ? ORDER BY day DESC LIMIT ${OLD_FALLBACK_SCAN}`, 'Near ', 'Near!');
+        const left = rows.filter((d) => d.id !== created?.id && isFallbackPlace(d.place));
+        old = left[Math.floor(Math.random() * left.length)];
+      }
+      if (old) await rename(old);
     } catch {
       console.error('[recall logs] rename failed');
-    } finally {
-      doneRetry();
     }
   })();
   if (ctx.waitUntil) ctx.waitUntil(run);
@@ -529,7 +548,6 @@ export async function handleDays(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Res
     const lastDate = page.at(-1)?.day;
     if (lastDate) page = hits.filter((d, i) => i < DAYS_PAGE || d.day === lastDate);
     const more = hits.length > page.length || rows.length === DAYS_SCAN;
-    await renameLater(ctx, deps, db, page, s.now);
     const races = await whereIn<RaceRow>(db, RACE_COLS, 'log_races', 'day_id', page.map((d) => d.id));
     const entries = await whereIn<EntryRow>(db, ENTRY_COLS, 'log_entries', 'race_id', races.map((r) => r.id));
     const files = new Map((await whereIn<FileRow>(db, FILE_COLS, 'log_files', 'id', entries.map((e) => e.file_id))).map((f) => [f.id, f]));
@@ -589,7 +607,6 @@ export async function handleDay(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Resp
     if (!ID_RE.test(id)) return fail(404, 'not-found', 'No such day.');
     const day = await db.prepare(`SELECT ${DAY_COLS} FROM log_days WHERE id = ?`).bind(id).first<DayRow>();
     if (!day) return fail(404, 'not-found', 'No such day.');
-    await renameLater(ctx, deps, db, [day], s.now);
     const races = (await all<RaceRow>(db, `SELECT ${RACE_COLS} FROM log_races WHERE day_id = ?`, id)).sort((a, b) => a.gun_ms - b.gun_ms);
     const entries = await whereIn<EntryRow>(db, ENTRY_COLS, 'log_entries', 'race_id', races.map((r) => r.id));
     const files = new Map((await whereIn<FileRow>(db, FILE_COLS, 'log_files', 'id', entries.map((e) => e.file_id))).map((f) => [f.id, f]));
@@ -645,7 +662,7 @@ export interface MyFile {
   starts: { id: string; dayId: string; gunMs: number; label: string }[];
 }
 
-/** The most logs a sailor's list answers (newest first). */
+/** The most logs a sailor's list answers (newest first); `capped` says so when there may be more. */
 export const MINE_MAX = 500;
 
 /** The signed-in sailor's own logs, newest upload first; never another sailor's, and no user id or email in the answer. */
@@ -654,7 +671,8 @@ export async function handleMine(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Res
     const s = await signedIn(ctx, deps, false);
     if (s instanceof Response) return s;
     const { db, user } = s;
-    const files = (await all<FileRow>(db, `SELECT ${FILE_COLS} FROM log_files WHERE user_id = ? ORDER BY uploaded_at DESC LIMIT ${MINE_MAX}`, user.id)).filter((f) => f.user_id === user.id);
+    const rows = await all<FileRow>(db, `SELECT ${FILE_COLS} FROM log_files WHERE user_id = ? ORDER BY uploaded_at DESC LIMIT ${MINE_MAX}`, user.id);
+    const files = rows.filter((f) => f.user_id === user.id);
     const entries = await whereIn<EntryRow>(db, ENTRY_COLS, 'log_entries', 'file_id', files.map((f) => f.id));
     const races = new Map((await whereIn<RaceRow>(db, RACE_COLS, 'log_races', 'id', entries.map((e) => e.race_id))).map((r) => [r.id, r]));
     const days = new Map((await whereIn<DayRow>(db, DAY_COLS, 'log_days', 'id', [...races.values()].map((r) => r.day_id))).map((d) => [d.id, d]));
@@ -677,7 +695,7 @@ export async function handleMine(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Res
       });
     }
     out.sort((a, b) => b.uploadedAt - a.uploadedAt || (a.fileId < b.fileId ? -1 : 1));
-    return ok({ files: out });
+    return ok({ files: out, capped: rows.length >= MINE_MAX ? MINE_MAX : null });
   });
 }
 

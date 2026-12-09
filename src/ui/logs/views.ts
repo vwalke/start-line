@@ -164,8 +164,11 @@ const MINE_CRUMBS = crumbsHtml([LOGS_CRUMB, { text: MINE_TITLE }]);
 /** "Uploaded Sun Dec 6, 4:12 PM EST" */
 export const uploadedLine = (t: number): string => `Uploaded ${dayLabel(easternDay(t))}, ${easternClock(t)} ${easternZone(t)}`;
 
-/** Every log the signed-in sailor uploaded, newest first, each with its day, its starts and a Remove. */
-export function mineHtml(o: { files: MyFile[]; removing?: string | null; error?: string }): string {
+/** Under a list cut at `n`: "Showing your 500 most recent logs." */
+export const mineCappedLine = (n: number): string => `Showing your ${n.toLocaleString('en-US')} most recent logs.`;
+
+/** Every log the signed-in sailor uploaded, newest first, each with its day, its starts and a Remove; `capped` when the list was cut. */
+export function mineHtml(o: { files: MyFile[]; capped?: number | null; removing?: string | null; error?: string }): string {
   const rows = o.files
     .map((f) => {
       const boat = boatLabel(f);
@@ -188,6 +191,7 @@ export function mineHtml(o: { files: MyFile[]; removing?: string | null; error?:
 ${headHtml(MINE_TITLE, 'Every boat log you’ve uploaded, newest first.', uploadBtn())}
 ${o.error ? `<p class="logs-error" role="alert">${esc(o.error)}</p>` : ''}
 ${rows ? `<ul class="logs-mine">${rows}</ul>` : `<p class="logs-empty">${esc(MINE_EMPTY)}</p>`}
+${rows && o.capped ? `<p class="logs-mine-capped">${esc(mineCappedLine(o.capped))}</p>` : ''}
 ${footHtml()}`;
 }
 

@@ -93,11 +93,15 @@ describe('sail numbers and classes', () => {
     expect(knownClass('Optimist')).toBeNull();
   });
   it('knows the ClubSwan 28 by its name and the names it goes by', () => {
-    for (const n of ['clubswan 28', 'ClubSwan 28', 'CS28', 'cs 28', 'ClubSwan28', 'Swan 28']) {
+    for (const n of ['clubswan 28', 'ClubSwan 28', 'CS28', 'cs 28', 'ClubSwan28']) {
       expect(knownClass(n), n).toBe('ClubSwan 28');
       expect(classDims(n), n).toEqual({ loaM: 10.7, beamM: 2.5 });
       expect(kiteOf([n]), n).toBe('asym');
     }
+    // The S&S Swan 28 is another boat: not the ClubSwan 28.
+    expect(knownClass('Swan 28')).toBeNull();
+    expect(classDims('Swan 28')).toBeNull();
+    expect(kiteOf(['Swan 28'])).toBeNull();
     expect(CLASS_LIST.indexOf('ClubSwan 28')).toBe(CLASS_LIST.indexOf('Cape 31') + 1);
     // The list stays alphabetical, as the class writes its name.
     const sorted = [...CLASS_LIST].sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }));
@@ -161,6 +165,13 @@ describe('Your logs', () => {
     expect(html).toMatch(/data-file="f000000001"[^>]* disabled>Removing…<\/button>/);
     expect(html).toMatch(/data-file="f000000002"[^>]*>Remove<\/button>/);
     expect(html).toContain('<p class="logs-error" role="alert">Only the sailor who uploaded a log can remove it.</p>');
+  });
+
+  it('a list cut at its limit says so in one short line; a full list says nothing', () => {
+    const html = mineHtml({ files: MINE, capped: 500 });
+    expect(html).toContain('<p class="logs-mine-capped">Showing your 500 most recent logs.</p>');
+    expect(mineHtml({ files: MINE, capped: null })).not.toContain('logs-mine-capped');
+    expect(mineHtml({ files: MINE })).not.toContain('logs-mine-capped');
   });
 
   it("no logs: one plain line, with the upload button", () => {
@@ -297,6 +308,7 @@ describe('boat-log copy', () => {
       mineHtml({ files: MINE }),
       mineHtml({ files: [] }),
       mineHtml({ files: MINE, removing: 'f000000001', error: 'x' }),
+      mineHtml({ files: MINE, capped: 500 }),
     ].map(text);
     for (const t of all) expect(t).not.toMatch(FORBIDDEN);
   });

@@ -22,6 +22,7 @@ export function startLogs(): void {
   let days: { list: DayListItem[]; next: string | null; q: string } | null = null;
   /** Your logs as last shown, so a Remove takes its row out without a reload. */
   let mine: MyFile[] | null = null;
+  let mineCapped: number | null = null;
 
   const paywall = createPaywall({
     onChange: () => void syncMe(),
@@ -51,7 +52,8 @@ export function startLogs(): void {
         const got = await listMine();
         if (my !== gen) return;
         mine = got.files;
-        root!.innerHTML = mineHtml({ files: mine });
+        mineCapped = got.capped ?? null;
+        root!.innerHTML = mineHtml({ files: mine, capped: mineCapped });
         document.title = `${MINE_TITLE} | Boat logs | Recall`;
         return;
       }
@@ -175,14 +177,14 @@ export function startLogs(): void {
   async function removeMine(fileId: string): Promise<void> {
     const my = gen;
     const list = mine ?? [];
-    root!.innerHTML = mineHtml({ files: list, removing: fileId });
+    root!.innerHTML = mineHtml({ files: list, capped: mineCapped, removing: fileId });
     try {
       await deleteFile(fileId);
       days = null;
       mine = list.filter((f) => f.fileId !== fileId);
-      if (my === gen) root!.innerHTML = mineHtml({ files: mine });
+      if (my === gen) root!.innerHTML = mineHtml({ files: mine, capped: mineCapped });
     } catch (e) {
-      if (my === gen) root!.innerHTML = mineHtml({ files: list, error: e instanceof LogsError ? e.message : 'Something went wrong. Try again in a minute.' });
+      if (my === gen) root!.innerHTML = mineHtml({ files: list, capped: mineCapped, error: e instanceof LogsError ? e.message : 'Something went wrong. Try again in a minute.' });
     }
   }
 

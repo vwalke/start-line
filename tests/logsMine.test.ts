@@ -1,10 +1,10 @@
 /**
- * GET /api/logs/mine (functions/_logs.ts handleMine), and the lazy rename of a day named by its coordinates
- * (renameLater, from an upload, the days list and a day). Nominatim is always mocked.
+ * GET /api/logs/mine (functions/_logs.ts handleMine), and renaming a day named by its coordinates (renameOnUpload:
+ * only during an upload, never on a read). Nominatim is always mocked.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { handleDay, handleDays, handleDeleteFile, handleMine, handleUpload, type LogsCtx, type LogsDeps, type LogsEnv } from '../functions/_logs';
-import { fallbackPlace, PLACE_RETRY_MS, resetGeocoder } from '../functions/_geocode';
+import { handleDay, handleDays, handleDeleteFile, handleMine, handleUpload, MINE_MAX, type LogsCtx, type LogsDeps, type LogsEnv } from '../functions/_logs';
+import { fallbackPlace, MAX_UPLOAD_CALLS, resetGeocoder } from '../functions/_geocode';
 import type { LogBoat } from '../src/data/logs/payload';
 import type { VkxLog } from '../src/data/vkx/parse';
 import { MemD1 } from './d1mem';
@@ -90,6 +90,22 @@ describe('GET /api/logs/mine', () => {
     expect(raw).toContain('Rhumb Line');
   });
 
+  it('says when the list is cut at MINE_MAX', async () => {
+    const r = rig();
+    const a = await signIn(r.db, 'a@gmail.com', NOW);
+    await upload(r, a.cookie, oneRaceLog(GUN, { endAfter: 45 }), { sail: 'USA 833' });
+    expect(((await body(await handleMine(r.ctx(getReq('/mine', a.cookie)), r.deps))) as { capped: unknown }).capped).toBeNull();
+    for (let i = 0; i < MINE_MAX; i++) {
+      await r.db
+        .prepare('INSERT INTO log_files (id, day_id, user_id, sail, boat_class, source_sha, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(`old${String(i).padStart(7, '0')}`, 'nodayatall', a.user.id, 'USA 1', null, String(i).padStart(64, '0'), NOW - 1_000 - i)
+        .run();
+    }
+    const got = (await body(await handleMine(r.ctx(getReq('/mine', a.cookie)), r.deps))) as { files: unknown[]; capped: unknown };
+    expect(got.capped).toBe(MINE_MAX);
+    expect(got.files).toHaveLength(1);
+  });
+
   it('a removed log leaves the list; the last one leaves it empty', async () => {
     const r = rig();
     const a = await signIn(r.db, 'a@gmail.com', NOW);
@@ -105,20 +121,18 @@ describe('GET /api/logs/mine', () => {
 
 describe('renaming a day named by its coordinates', () => {
   const near = fallbackPlace(OFFSHORE.lat, OFFSHORE.lon);
-  /** A rig whose place lookups answer from the queue (a rename's in `renames`). */
+  /** A rig whose place lookups answer from the queue (each lookup's rename flag in `renames`). */
   function placeRig(answers: string[]) {
     const renames: boolean[] = [];
-    let clock = NOW;
     const r = rig({
-      now: () => clock,
       place: async (_lat, _lon, o) => {
         renames.push(o.rename);
         return answers.shift() ?? near;
       },
     });
-    return { r, renames, tick: (ms: number) => void (clock += ms) };
+    return { r, renames };
   }
-  const offshoreLog = () => oneRaceLog(GUN, { endAfter: 45, lat: OFFSHORE.lat, lon: OFFSHORE.lon });
+  const offshoreLog = (lat = OFFSHORE.lat) => oneRaceLog(GUN, { endAfter: 45, lat, lon: OFFSHORE.lon });
   const daysOf = async (r: Rig, cookie: string) => ((await body(await handleDays(r.ctx(getReq('/days', cookie)), r.deps))) as { days: { id: string; name: string }[] }).days;
   const settle = async (r: Rig) => {
     await Promise.all(r.waits.splice(0));
@@ -134,67 +148,116 @@ describe('renaming a day named by its coordinates', () => {
     expect((await daysOf(r, a.cookie))[0].name).toBe('Off Fort Lauderdale, FL');
   });
 
-  it('a failed rename keeps the old name and is not tried again on every read; a later read past the wait renames it', async () => {
-    const { r, renames, tick } = placeRig([near, near]);
+  it('reads never look a place up: the days list and a day only read the stored name', async () => {
+    const { r, renames } = placeRig([near, near]);
     const a = await signIn(r.db, 'a@gmail.com', NOW);
     const up = await upload(r, a.cookie, offshoreLog(), { sail: 'USA 833' });
     await settle(r);
     expect(renames).toEqual([false, true]);
-    expect((await daysOf(r, a.cookie))[0].name).toBe(near);
-    // Reads within PLACE_RETRY_MS: no lookup.
-    tick(60_000);
-    await daysOf(r, a.cookie);
-    await handleDay(r.ctx(getReq(`/day/${up.dayId}`, a.cookie), up.dayId as string), r.deps);
-    await settle(r);
+    for (let i = 0; i < 3; i++) {
+      expect((await daysOf(r, a.cookie))[0].name).toBe(near);
+      const day = (await body(await handleDay(r.ctx(getReq(`/day/${up.dayId}`, a.cookie), up.dayId as string), r.deps))) as { day: { name: string } };
+      expect(day.day.name).toBe(near);
+    }
+    expect(r.waits).toHaveLength(0);
     expect(renames).toHaveLength(2);
-    // Past it: one rename, which now finds the name.
-    tick(PLACE_RETRY_MS);
-    r.deps.place = async (_lat, _lon, o) => {
-      renames.push(o.rename);
-      return 'Off Fort Lauderdale, FL';
-    };
-    expect((await daysOf(r, a.cookie))[0].name).toBe(near);
+  });
+
+  it('a later upload elsewhere renames one older day still named by its coordinates', async () => {
+    const { r, renames } = placeRig([near, near]);
+    const a = await signIn(r.db, 'a@gmail.com', NOW);
+    const up = await upload(r, a.cookie, offshoreLog(), { sail: 'USA 833' });
     await settle(r);
-    expect(renames).toHaveLength(3);
-    expect((await daysOf(r, a.cookie))[0].name).toBe('Off Fort Lauderdale, FL');
+    // An Annapolis upload: its day is named at once, then the old offshore day is tried again.
+    r.deps.place = async (lat, _lon, o) => {
+      renames.push(o.rename);
+      return lat > 30 ? 'Annapolis, MD' : 'Off Fort Lauderdale, FL';
+    };
+    await upload(r, a.cookie, oneRaceLog(GUN + 5_000, { endAfter: 45 }), { sail: 'USA 42' }, src());
+    await settle(r);
+    expect(renames).toEqual([false, true, false, true]);
     const day = (await body(await handleDay(r.ctx(getReq(`/day/${up.dayId}`, a.cookie), up.dayId as string), r.deps))) as { day: { name: string } };
     expect(day.day.name).toBe('Off Fort Lauderdale, FL');
-    // A named day is never looked up again.
-    tick(PLACE_RETRY_MS * 2);
-    await daysOf(r, a.cookie);
-    await settle(r);
-    expect(renames).toHaveLength(3);
   });
 
-  it('at most one rename a request, however many days need one', async () => {
-    const { r, renames, tick } = placeRig([]);
+  it('at most one older day an upload, however many need one', async () => {
+    const { r, renames } = placeRig([]);
     const a = await signIn(r.db, 'a@gmail.com', NOW);
     for (const [i, lat] of [26.07, 27.5, 28.9].entries()) {
-      await upload(r, a.cookie, oneRaceLog(GUN, { endAfter: 45, lat, lon: -80.1 }), { sail: `USA ${i + 1}` }, src(), { now: () => NOW + i });
+      await upload(r, a.cookie, offshoreLog(lat), { sail: `USA ${i + 1}` }, src(), { now: () => NOW + i });
       await settle(r);
     }
-    expect(renames.filter(Boolean)).toHaveLength(3);
-    tick(PLACE_RETRY_MS);
-    await daysOf(r, a.cookie);
+    // Each: its own quick lookup and rename, then one older day (none for the first).
+    expect(renames).toEqual([false, true, false, true, true, false, true, true]);
+    renames.length = 0;
+    r.deps.place = async (lat, _lon, o) => {
+      renames.push(o.rename);
+      return lat > 30 ? 'Annapolis, MD' : near;
+    };
+    // A named new day: its quick lookup, then one of the three older days.
+    await upload(r, a.cookie, oneRaceLog(GUN + 5_000, { endAfter: 45 }), { sail: 'USA 42' }, src());
     await settle(r);
-    expect(renames.filter(Boolean)).toHaveLength(4);
+    expect(renames).toEqual([false, true]);
   });
 
-  it('with the real geocoder: the upload stores the coordinates (the quick lookup finds no settlement offshore), the rename names it "Off Fort Lauderdale, FL"', async () => {
-    let t = NOW;
+  it('a rename never overwrites a name set meanwhile', async () => {
+    const { r } = placeRig([]);
+    const a = await signIn(r.db, 'a@gmail.com', NOW);
+    r.deps.place = async (_lat, _lon, o) => {
+      if (!o.rename) return near;
+      // Another upload named the day while this rename ran.
+      await r.db.prepare('UPDATE log_days SET place = ? WHERE place = ?').bind('Dania Beach, FL', near).run();
+      return 'Off Fort Lauderdale, FL';
+    };
+    await upload(r, a.cookie, offshoreLog(), { sail: 'USA 833' });
+    await settle(r);
+    expect((await daysOf(r, a.cookie))[0].name).toBe('Dania Beach, FL');
+  });
+
+  /** A fetch answering from the Fort Lauderdale fixture, recording each URL; `down` makes every call fail. */
+  function fixtureFetch() {
     const calls: URL[] = [];
-    const fetchFixture = (async (input: RequestInfo | URL) => {
+    let down = false;
+    const f = (async (input: RequestInfo | URL) => {
       const u = new URL(String(input));
       calls.push(u);
+      if (down) return new Response('busy', { status: 503 });
       const n = (k: string): number => Number(u.searchParams.get(k));
       return new Response(JSON.stringify(fixtureAnswer(n('lat'), n('lon'), n('zoom'))), { headers: { 'content-type': 'application/json' } });
     }) as typeof fetch;
-    const r = rig({ now: () => t, sleep: async (ms) => void (t += ms), fetch: fetchFixture, place: undefined, cache: null });
+    return { f, calls, setDown: (d: boolean) => void (down = d) };
+  }
+
+  it(`with the real geocoder: the upload stores the coordinates, the rename names it "Off Fort Lauderdale, FL", in at most ${MAX_UPLOAD_CALLS} calls`, async () => {
+    let t = NOW;
+    const { f, calls } = fixtureFetch();
+    const r = rig({ now: () => t, sleep: async (ms) => void (t += ms), fetch: f, place: undefined, cache: null });
     const a = await signIn(r.db, 'a@gmail.com', NOW);
     const up = await upload(r, a.cookie, offshoreLog(), { sail: 'USA 833' });
     expect((up.day as { name: string }).name).toBe('Near 26.07° N, 80.10° W');
     await settle(r);
     expect((await daysOf(r, a.cookie))[0].name).toBe('Off Fort Lauderdale, FL');
-    expect(calls.length).toBe(1 + 1 + 8);
+    // The point once (the rename reuses the quick lookup's answer), one street-level look, the 8-point ring.
+    expect(calls.map((u) => u.searchParams.get('zoom'))).toEqual(['10', '18', '10', '10', '10', '10', '10', '10', '10', '10']);
+    expect(calls.length).toBeLessThanOrEqual(MAX_UPLOAD_CALLS);
+  });
+
+  it('with the real geocoder: an upload at a seed venue spends its budget on an older offshore day', async () => {
+    let t = NOW;
+    const { f, calls, setDown } = fixtureFetch();
+    const r = rig({ now: () => t, sleep: async (ms) => void (t += ms), fetch: f, place: undefined, cache: null });
+    const a = await signIn(r.db, 'a@gmail.com', NOW);
+    setDown(true);
+    const up = await upload(r, a.cookie, offshoreLog(), { sail: 'USA 833' });
+    await settle(r);
+    expect((await daysOf(r, a.cookie))[0].name).toBe('Near 26.07° N, 80.10° W');
+    setDown(false);
+    calls.length = 0;
+    t += 60_000;
+    await upload(r, a.cookie, oneRaceLog(GUN + 5_000, { endAfter: 45 }), { sail: 'USA 42' }, src());
+    await settle(r);
+    const day = (await body(await handleDay(r.ctx(getReq(`/day/${up.dayId}`, a.cookie), up.dayId as string), r.deps))) as { day: { name: string } };
+    expect(day.day.name).toBe('Off Fort Lauderdale, FL');
+    expect(calls.length).toBeLessThanOrEqual(MAX_UPLOAD_CALLS);
   });
 });

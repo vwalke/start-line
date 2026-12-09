@@ -120,7 +120,8 @@ export const listDays = (o: { q?: string; before?: string } = {}, f?: typeof fet
   return call(`/days${s ? `?${s}` : ''}`, {}, f);
 };
 
-export const listMine = (f?: typeof fetch): Promise<{ files: MyFile[] }> => call('/mine', {}, f);
+/** `capped`: the list's limit when the sailor may have more logs than it shows, else null. */
+export const listMine = (f?: typeof fetch): Promise<{ files: MyFile[]; capped?: number | null }> => call('/mine', {}, f);
 
 export const getDay = (id: string, f?: typeof fetch): Promise<DayView> => call(`/day/${encodeURIComponent(id)}`, {}, f);
 
