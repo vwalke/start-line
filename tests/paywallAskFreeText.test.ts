@@ -13,7 +13,7 @@ import { coachChips } from '../src/ui/coach';
 import { ASK_SUGGESTIONS, askStarters } from '../src/ui/coachAsk';
 import { raceAskContext } from '../src/ui/coachAskContext';
 import { j105Fixture, j105Race } from './helpers';
-import { EVENT, ORIGIN, beneluxRegatta, giveRegatta, mockUpstream, paywallEnv, resetPaywallCaches, signIn } from './paywallHelpers';
+import { EVENT, ORIGIN, beneluxRegatta, giveRegatta, mockUpstream, paywallEnv, pinClock, resetPaywallCaches, signIn } from './paywallHelpers';
 import { MemD1 } from './d1mem';
 
 describe('the page’s own race 1 questions stay free (J/105 race 1, every boat, as coachAskContext.ts builds them)', () => {
@@ -151,6 +151,7 @@ describe('through the route: 401 / 402 for an unentitled viewer, answered with a
     .join('');
   const upstream = mockUpstream();
   let ip = 0;
+  pinClock();
   beforeEach(() => {
     resetPaywallCaches();
     vi.stubGlobal('fetch', (async (u: RequestInfo | URL) => (String(u).includes('anthropic') ? new Response(SSE, { headers: { 'content-type': 'text/event-stream' } }) : upstream(u))) as typeof fetch);

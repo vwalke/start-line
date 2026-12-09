@@ -13,7 +13,7 @@ import type { AskContext } from '../src/analysis/coach/askContext';
 import type { AskIds } from '../src/data/askCoach/protocol';
 import { MemBucket } from './r2mem';
 import { MemD1 } from './d1mem';
-import { EVENT, FakeCache, NOW, ORIGIN, beneluxRegatta, fixture, giveRegatta, giveSeason, mockUpstream, paywallEnv, resetPaywallCaches, signIn, signedWebhook } from './paywallHelpers';
+import { EVENT, FakeCache, NOW, ORIGIN, beneluxRegatta, fixture, giveRegatta, giveSeason, mockUpstream, paywallEnv, pinClock, resetPaywallCaches, signIn, signedWebhook } from './paywallHelpers';
 
 const doc = currentDoc(beneluxRegatta());
 const R1 = telemetryWindow(doc, { division: 'J70', raceNumber: 1 });
@@ -25,6 +25,7 @@ let cache: FakeCache;
 let upstream: ReturnType<typeof mockUpstream>;
 let pending: Promise<unknown>[];
 
+pinClock();
 beforeEach(() => {
   resetPaywallCaches();
   cache = new FakeCache();
@@ -108,8 +109,7 @@ describe('flag on: telemetry', () => {
     const b = await signIn(db, 'b@example.com');
     const c = await signIn(db, 'c@example.com');
     await giveRegatta(db, a.user.id);
-    // A day past the real clock (the gate reads Date.now()), not the fixed NOW, so it doesn't lapse.
-    await giveSeason(db, c.user.id, Date.now() + 86_400_000);
+    await giveSeason(db, c.user.id, NOW + 86_400_000);
 
     const first = await proxy(teleUrl(R2), env, a.cookie);
     expect(first.status).toBe(200);

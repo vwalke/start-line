@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { createSession, ensureUser, grant, type BumpedDevice, type UserRow } from '../functions/_authDb';
 import type { AuthDeps } from '../functions/_auth';
 import type { PassView } from '../functions/_entitlements';
@@ -117,6 +118,19 @@ export const queryLink = (link: string): string => {
 export function resetPaywallCaches(): void {
   clearFreeCache();
   outbox.length = 0;
+}
+
+/**
+ * Pins Date (only; timers stay real) to `at` around each test of the calling file. The route
+ * handlers take no clock and read Date.now(), so sessions (30 days) and passes made at NOW would
+ * lapse as the real date moves on.
+ */
+export function pinClock(at = NOW): void {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at);
+  });
+  afterEach(() => vi.useRealTimers());
 }
 
 /** A signed-in user: their row, the Cookie header value, the session's public id and the devices its sign-in bumped. */
