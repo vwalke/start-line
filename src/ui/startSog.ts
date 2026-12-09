@@ -141,6 +141,8 @@ const pathOf = (pts: [number, number][]): string => pts.map(([x, y], i) => `${i 
 
 export interface StartSogOptions {
   widthPx?: number;
+  /** What to show with no boat to draw, in place of the default line (boat logs hide the card and pass ''). */
+  empty?: string;
 }
 
 /** The chart as SVG; `series` may be passed when already computed. */
@@ -150,7 +152,7 @@ export function startSogChart(a: RaceAnalysis, highlight: string | null, w: Star
   const fs = L.W < 520 ? 11 : 12;
   const byId = new Map(a.boats.map((b) => [b.id, b]));
   const drawn = s.boats.filter((b) => b.runs.length && byId.has(b.id));
-  if (!drawn.length) return `<p class="muted">No speed data around the gun.</p>`;
+  if (!drawn.length) return opts.empty ?? `<p class="muted">No speed data around the gun.</p>`;
   const sel = drawn.some((b) => b.id === highlight) ? highlight : null;
 
   const grid: string[] = [];

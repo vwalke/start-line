@@ -415,6 +415,11 @@ export interface StartOptions {
   frame?: StartFrame;
   /** The hulls' smallest length, css px (default BOAT_SHAPE_PX): larger for a picture of the whole line to share. */
   minHullPx?: number;
+  /**
+   * Boat logs (ui/logs/replay.ts): the bow's distance to the line unsigned, and late only for a boat behind it, so no
+   * boat reads as early or over without a race committee call.
+   */
+  unsigned?: boolean;
 }
 
 /**
@@ -518,11 +523,15 @@ export function startSnapshot(a: RaceAnalysis, highlight: string | null, v?: Vie
     const sail = b.sail;
     // The ranked figure (Vakaros, else ours), else ours interpolated across a hole, shown like any other.
     const dtlM = primaryDtlM(st) ?? st.dtlM;
-    const dtl = dtlM != null ? `${f1(dtlM)} m` : '—';
+    const dtl = dtlM != null ? `${f1(opts.unsigned ? Math.abs(dtlM) : dtlM)} m` : '—';
+    const lateS = shownLateS(st);
+    const title = opts.unsigned
+      ? `${esc(b.sail)}: ${f1(Math.abs(dtlM))} m to the line${lateS != null && lateS >= 0 && dtlM >= 0 ? `, ${f1(lateS)} s late` : ''}, SOG ${f1(st.speedKn)} kn at the gun`
+      : `#${esc(b.sail)}${isNc ? ' (not racing)' : ''}: ${f1(dtlM)} m behind (${st.rank?.source === 'vakaros' ? `Vakaros; ours ${f1(st.dtlM)} m` : 'our track check'})${lateS != null ? `, ${f1(lateS)} s late` : ''}, SOG ${f1(st.speedKn)} kn at the gun`;
     boats.push({
       id: b.id,
       cls: `boat${dim}`,
-      head: `<title>#${esc(b.sail)}${isNc ? ' (not racing)' : ''}: ${f1(dtlM)} m behind (${st.rank?.source === 'vakaros' ? `Vakaros; ours ${f1(st.dtlM)} m` : 'our track check'})${shownLateS(st) != null ? `, ${f1(shownLateS(st))} s late` : ''}, SOG ${f1(st.speedKn)} kn at the gun</title>
+      head: `<title>${title}</title>
       <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${16 * unit}" fill="transparent"/>
       ${shape}`,
       sail,
@@ -709,6 +718,10 @@ export interface TrackMapOptions {
    * an ink casing (`trk-vs`) and their dots a ring (`dot-vs`) and their sail label, whatever the fleet's size.
    */
   vs?: readonly string[] | null;
+  /** The frame `view` pans and zooms on, instead of the race's (or leg's) `mapBox`: a boat-log start replay frames the start alone. */
+  fit?: Box;
+  /** Leave the start line out: the race has none of its own (a boat-log start nobody pinged; data/logs/race.ts standInLine). */
+  noLine?: boolean;
 }
 
 /** A segment's points in map coordinates (wind at the top), worked out once per segment. */
@@ -865,8 +878,8 @@ export function trackPoints(a: RaceAnalysis, leg: number | null): MapPoints {
  * (mapScale) follow only the rectangle's size, i.e. the zoom level: a pan at the same zoom moves just the viewBox,
  * with the wind arrow and scale bar (`g.map-hud`, in the view's corners) shifted along (ui/mapPaint.ts).
  */
-export function trackMapView(a: RaceAnalysis, leg: number | null, v?: View): { box: Box; view: Box; k: number } {
-  const box = mapBox(a, leg);
+export function trackMapView(a: RaceAnalysis, leg: number | null, v?: View, fit?: Box): { box: Box; view: Box; k: number } {
+  const box = fit ? { ...fit } : mapBox(a, leg);
   const cv = clampView(box, v ?? fitView(box));
   const vb = viewBox(box, cv);
   return { box, view: { x0: vb.x0, y0: vb.y0, x1: vb.x0 + vb.w, y1: vb.y0 + vb.h }, k: cv.k };
@@ -1131,7 +1144,7 @@ function markLabels(a: RaceAnalysis, unit: number, k: number): MarkLabel[] {
 export function trackMap(a: RaceAnalysis, highlight: string | null, leg: number | null = null, opts: TrackMapOptions = {}): string {
   const rot = rotator(a.wind.twdAtGunDeg);
   // A window onto the fit box (Fit by default): sizes follow the window, so they stay put on screen as it zooms.
-  const { view: box, k: zoom } = trackMapView(a, leg, opts.view);
+  const { view: box, k: zoom } = trackMapView(a, leg, opts.view, opts.fit);
   const clip = mapClip(box, zoom);
   const sc = mapScale(box, opts.screen);
   const w = box.x1 - box.x0;
@@ -1206,7 +1219,7 @@ export function trackMap(a: RaceAnalysis, highlight: string | null, leg: number 
   const top = layer ? layer.labels : '<g class="scrub-dots"></g>';
   return `<svg viewBox="${box.x0} ${box.y0} ${w} ${h}" class="chart map${opts.scrub ? ' scrub' : ''}" role="img" aria-label="${esc(opts.scrub ? `${label}; boats at the scrubber's time` : label)}">
     ${tracks}
-    <line class="startline" x1="${L[0]}" y1="${L[1]}" x2="${R[0]}" y2="${R[1]}" stroke-width="${2.5 * k}"/>${finish}${marks}${top}
+    ${opts.noLine ? '' : `<line class="startline" x1="${L[0]}" y1="${L[1]}" x2="${R[0]}" y2="${R[1]}" stroke-width="${2.5 * k}"/>`}${finish}${marks}${top}
     <g class="map-hud">${windArrow(box, unit, k, a.wind.twdAtGunDeg, WIND_LABEL_GAP)}${scaleBar(box, unit, k)}${note}</g></svg>`;
 }
 
@@ -1405,7 +1418,7 @@ function dotsSvg(a: RaceAnalysis, highlight: string | null, leg: number | null, 
  * the map's tracks over `s.win` (pre-gun track included).
  */
 export function scrubFrame(a: RaceAnalysis, highlight: string | null, leg: number | null, opts: TrackMapOptions, s: ScrubAt): ScrubFrame {
-  const { view: box, k: zoom } = trackMapView(a, leg, opts.view);
+  const { view: box, k: zoom } = trackMapView(a, leg, opts.view, opts.fit);
   const sc = mapScale(box, s.screen);
   const clip = mapClip(box, zoom);
   const po: PieceOptions = { leg, win: s.win, clip, pre: true, full: s.full };
@@ -1535,7 +1548,7 @@ function rungText(a: RaceAnalysis): { sail: (id: string) => string; dims: ClassD
  */
 export function scrubRungs(a: RaceAnalysis, highlight: string | null, leg: number | null, opts: TrackMapOptions, now: LadderNow | null, screen?: MapScreen | null): readonly RungDraw[] {
   if (!now) return noRungs;
-  const { view: box } = trackMapView(a, leg, opts.view);
+  const { view: box } = trackMapView(a, leg, opts.view, opts.fit);
   return mapRungs(a, highlight, now, mapScale(box, screen), rungTaken);
 }
 
