@@ -1,11 +1,14 @@
 /**
  * The boat-log pages' markup (pure; src/ui/logs/page.ts, upload.ts and replay.ts put it on screen). Sail numbers only,
- * never names; an uploader only as their email domain; times US Eastern.
+ * never names; an uploader only as their email domain; times US Eastern. Every page starts with the breadcrumb back
+ * to the regattas; captions are one line, and the explaining sits in a closed "How to read this" (ui/info.ts).
  */
 import type { DayListItem, DayView, Resolved, Uploaded } from '../../data/logs/api';
 import { dayLabel, easternClock, easternDay, easternZone, startLabel } from '../../data/logs/time';
 import { CLASS_LIST } from '../../data/classes';
+import { REGATTAS_PATH } from '../../landing/route';
 import { esc } from '../format';
+import { infoHtml } from '../info';
 import { logsPath } from './paths';
 
 export const ATTRIBUTION = 'Place names © OpenStreetMap contributors';
@@ -17,16 +20,77 @@ export const boatColor = (i: number): string => `var(--s${(i % 8) + 1})`;
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-export const crumbsHtml = (parts: { text: string; href?: string }[]): string =>
-  `<nav class="logs-crumbs" aria-label="Breadcrumb">${parts.map((p) => (p.href ? `<a href="${esc(p.href)}" data-logs-nav>${esc(p.text)}</a>` : `<span aria-current="page">${esc(p.text)}</span>`)).join('<span class="logs-crumb-sep" aria-hidden="true">›</span>')}</nav>`;
+const svg = (body: string, cls = 'logs-ic'): string => `<svg class="${cls}" viewBox="0 0 20 20" aria-hidden="true" focusable="false">${body}</svg>`;
+const ICON = {
+  back: svg('<path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />'),
+  next: svg('<path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />', 'logs-ic logs-chev'),
+  upload: svg('<path d="M10 13V3.5M6 7.5l4-4 4 4M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />'),
+  file: svg(
+    '<path d="M11.5 2.5H6a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 6 17.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5z M11.5 2.5v4h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M7.5 12.5c1.2-2.2 2.6-2.2 3.4-.4.7 1.6 1.6 1.4 2.1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />',
+    'logs-ic logs-drop-ic',
+  ),
+  lock: svg('<rect x="4.5" y="9" width="11" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="1.6" />'),
+  done: svg('<path d="M4.5 10.5 8 14l7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />', 'logs-ic logs-ok'),
+  failed: svg('<path d="M6 6l8 8M14 6l-8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />', 'logs-ic logs-x'),
+};
+
+type Crumb = { text: string; href?: string };
+
+/** Where you are under the regattas: "‹ Regattas › Boat logs › …". Regattas leaves the boat-log pages; the rest stay. */
+export const crumbsHtml = (parts: Crumb[]): string => {
+  const all: (Crumb & { app?: boolean })[] = [{ text: 'Regattas', href: REGATTAS_PATH, app: true }, ...parts];
+  return `<nav class="logs-crumbs" aria-label="Breadcrumb"><ol>${all
+    .map((p, i) => {
+      const inner = p.href
+        ? `<a href="${esc(p.href)}"${p.app ? ' class="logs-crumb-home"' : ' data-logs-nav'}>${p.app ? ICON.back : ''}${esc(p.text)}</a>`
+        : `<span aria-current="page">${esc(p.text)}</span>`;
+      return `<li>${i ? '<span class="logs-crumb-sep" aria-hidden="true">›</span>' : ''}${inner}</li>`;
+    })
+    .join('')}</ol></nav>`;
+};
+
+const LOGS_CRUMB: Crumb = { text: 'Boat logs', href: logsPath({ kind: 'days' }) };
+const UPLOAD_CRUMBS = crumbsHtml([LOGS_CRUMB, { text: 'Upload' }]);
 
 export const footHtml = (): string => `<p class="logs-foot">${esc(ATTRIBUTION)}. Times are US Eastern.</p>`;
 
+/** The days page's own crumbs (also its loading and error states). */
+export const homeCrumbsHtml = (): string => crumbsHtml([{ text: 'Boat logs' }]);
+
+export const loadingHtml = (crumbs = homeCrumbsHtml()): string => `${crumbs}<p class="logs-muted logs-loading" role="status">Loading…</p>`;
+
+/** A page heading: the title, one short line under it, and an action at the right (below on a phone). */
+const headHtml = (title: string, line: string, action = ''): string => `<section class="logs-head">
+  <div class="logs-head-text">
+    <h2>${title}</h2>
+    ${line ? `<p>${line}</p>` : ''}
+  </div>
+  ${action}
+</section>`;
+
+const uploadBtn = (): string => `<a class="logs-btn" href="${logsPath({ kind: 'upload' })}" data-logs-nav>${ICON.upload}Upload a boat log</a>`;
+
+const ABOUT_BULLETS = [
+  "Each start comes from the race timer on a boat's Vakaros, so a day fills in as more boats upload.",
+  'Guns within 30 seconds and 2 km of each other are one start. Starts on the same date within 25 km are one day.',
+  "Sail numbers are shown, never names. Other sailors see an uploader's email domain only.",
+];
+
 export function signedOutHtml(canSignIn: boolean): string {
-  return `<section class="card logs-card logs-signedout">
+  return `${homeCrumbsHtml()}
+<section class="card logs-card logs-signedout">
   <h2>${esc(SIGNED_OUT_TITLE)}</h2>
-  <p>Upload your Vakaros logs and see the other boats that raced with you. Recall sorts them into days and starts by each boat's start timer.</p>
+  <p class="logs-caption">Upload your Vakaros logs and see the boats that raced with you.</p>
   ${canSignIn ? '<button type="button" class="logs-btn" data-logs="signin">Sign in</button>' : "<p class=\"logs-muted\">Sign-in isn't open here yet.</p>"}
+</section>`;
+}
+
+export function errorHtml(message: string, crumbs = homeCrumbsHtml()): string {
+  return `${crumbs}
+<section class="card logs-card">
+  <h2>Couldn't load boat logs</h2>
+  <p class="logs-caption">${esc(message)}</p>
+  <div class="logs-actions logs-actions-start"><a class="logs-btn-quiet" href="${logsPath({ kind: 'days' })}" data-logs-nav>Back to boat logs</a></div>
 </section>`;
 }
 
@@ -38,20 +102,18 @@ export function daysHtml(o: { days: DayListItem[]; next: string | null; q: strin
     ? `<ul class="logs-days">${o.days
         .map(
           (d) =>
-            `<li><a href="${esc(logsPath({ kind: 'day', dayId: d.id }))}" data-logs-nav aria-label="${esc(dayLine(d))}"><strong>${esc(d.name)}</strong><span> · ${esc(d.dateLabel)} · ${plural(d.starts, 'start')} · ${plural(d.boats, 'boat')}</span></a></li>`,
+            `<li><a href="${esc(logsPath({ kind: 'day', dayId: d.id }))}" data-logs-nav aria-label="${esc(dayLine(d))}"><span class="logs-day-text"><strong>${esc(d.name)}</strong><span class="logs-day-sub"><span class="logs-day-dot"> · </span>${esc(d.dateLabel)} · ${plural(d.starts, 'start')} · ${plural(d.boats, 'boat')}</span></span>${ICON.next}</a></li>`,
         )
         .join('')}</ul>`
     : `<p class="logs-empty">${o.q ? `Nothing matches “${esc(o.q)}”.` : 'No boat logs yet. Upload yours and it starts the first day.'}</p>`;
-  return `<section class="logs-head">
-  <div class="logs-head-text">
-    <h2>Boat logs</h2>
-    <p>Vakaros logs uploaded by signed-in sailors, sorted into days and starts by each boat's start timer.</p>
-  </div>
-  <a class="logs-btn" href="${logsPath({ kind: 'upload' })}" data-logs-nav>Upload a boat log</a>
-</section>
-<form class="logs-search" role="search" data-logs="search">
-  <label><span class="vh">Search places</span><input type="search" name="q" value="${esc(o.q)}" placeholder="Search places" autocomplete="off" spellcheck="false" /></label>
-</form>
+  return `${homeCrumbsHtml()}
+${headHtml('Boat logs', 'Races sorted by day from sailors’ own Vakaros logs.', uploadBtn())}
+<div class="logs-tools">
+  <form class="logs-search" role="search" data-logs="search">
+    <label><span class="vh">Search places</span><input type="search" name="q" value="${esc(o.q)}" placeholder="Search places" autocomplete="off" spellcheck="false" /></label>
+  </form>
+  ${infoHtml(ABOUT_BULLETS)}
+</div>
 ${list}
 ${o.next ? `<p class="logs-more"><button type="button" class="logs-btn-quiet" data-logs="more" data-before="${esc(o.next)}"${o.loadingMore ? ' disabled' : ''}>${o.loadingMore ? 'Loading…' : 'Older days'}</button></p>` : ''}
 ${footHtml()}`;
@@ -74,26 +136,22 @@ export function dayHtml(v: DayView, removing: string | null = null): string {
   <span class="logs-sw" style="background:${boatColor(i)}" aria-hidden="true"></span>
   <span class="logs-boat"><strong>${esc(b.sail)}</strong>${b.boatClass ? ` <span class="logs-class">${esc(b.boatClass)}</span>` : ''}${b.second ? ' <span class="chip">second log</span>' : ''}
   <span class="logs-by">${esc(uploaderLine(b))}</span></span>
-  ${b.mine ? `<button type="button" class="logs-remove linkish" data-logs="remove" data-file="${esc(b.fileId)}" data-sail="${esc(b.sail)}"${removing === b.fileId ? ' disabled' : ''}>${removing === b.fileId ? 'removing…' : 'remove'}</button>` : ''}
+  ${b.mine ? `<button type="button" class="logs-remove logs-btn-quiet" data-logs="remove" data-file="${esc(b.fileId)}" data-sail="${esc(b.sail)}"${removing === b.fileId ? ' disabled' : ''}>${removing === b.fileId ? 'Removing…' : 'Remove'}</button>` : ''}
 </li>`,
         )
         .join('');
       return `<section class="card logs-race">
-  <h3><a href="${esc(href)}" data-logs-nav>${esc(raceLine(r))}</a>${r.fleet ? ` <span class="chip">${esc(r.fleet)}</span>` : ''}</h3>
+  <div class="logs-race-head">
+    <h3><a href="${esc(href)}" data-logs-nav>${esc(raceLine(r))}</a>${r.fleet ? ` <span class="chip">${esc(r.fleet)}</span>` : ''}</h3>
+    <a class="act-chip logs-replay" href="${esc(href)}" data-logs-nav>Replay</a>
+  </div>
   <ul class="logs-boats">${boats}</ul>
-  <a class="act-chip logs-replay" href="${esc(href)}" data-logs-nav>Replay</a>
 </section>`;
     })
     .join('');
-  return `${crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }, { text: v.day.name }])}
-<section class="logs-head">
-  <div class="logs-head-text">
-    <h2>${esc(v.day.name)}</h2>
-    <p>${esc(dayLabel(v.day.date))}${zone ? ` · times ${zone}` : ''} · ${plural(v.races.length, 'start')}</p>
-  </div>
-  <a class="logs-btn" href="${logsPath({ kind: 'upload' })}" data-logs-nav>Upload a boat log</a>
-</section>
-${races || '<p class="logs-empty">Every log from this day has been removed.</p>'}
+  return `${crumbsHtml([LOGS_CRUMB, { text: v.day.name }])}
+${headHtml(esc(v.day.name), `${esc(dayLabel(v.day.date))}${zone ? ` · times ${zone}` : ''} · ${plural(v.races.length, 'start')}`, uploadBtn())}
+<div class="logs-races">${races || '<p class="logs-empty">Every log from this day has been removed.</p>'}</div>
 ${footHtml()}`;
 }
 
@@ -118,23 +176,41 @@ export interface ReviewModel {
   error?: string;
 }
 
-export const pickHtml = (o: { busy?: string; error?: string } = {}): string => `${crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }, { text: 'Upload' }])}
+const UPLOAD_BULLETS = [
+  'Recall reads the file on your device and finds each start from the race timer on your Vakaros.',
+  'Only the races leave your device, from 5 minutes before each gun to 2 minutes after the race ends. The sail out and the dock stay with you.',
+  'Each start joins the day and start other boats uploaded, so you can replay them together.',
+  SHARE_LINE,
+];
+
+const shareHtml = (): string => `<p class="logs-share">${ICON.lock}<span>${esc(SHARE_LINE)}</span></p>`;
+
+/** Why a picked file can't be read, in a sailor's words (the worker's error code: parse.ts VkxError). */
+export function readErrorText(fileName: string, code?: string): string {
+  if (code === 'not-vkx') return `“${fileName}” isn't a Vakaros .vkx log.`;
+  if (code === 'empty') return `“${fileName}” has no GPS positions in it, so there's nothing to upload.`;
+  return `Couldn't read “${fileName}”. The file may be cut short, or too large for this device.`;
+}
+
+export const pickHtml = (o: { busy?: string; error?: string; dragging?: boolean } = {}): string => `${UPLOAD_CRUMBS}
+${headHtml('Upload a boat log', 'Pick the .vkx file from your Vakaros.')}
 <section class="card logs-card logs-pick">
-  <h2>Upload a boat log</h2>
-  <p>Pick a Vakaros <strong>.vkx</strong> file. Recall finds each start from the boat's start timer and adds it to that day, so you can see the other boats that raced with you.</p>
-  <label class="logs-btn logs-file"><input type="file" accept=".vkx" data-logs="file"${o.busy ? ' disabled' : ''} />${o.busy ? 'Reading…' : 'Choose a .vkx file'}</label>
-  ${o.busy ? `<p class="logs-muted" role="status">${esc(o.busy)}</p>` : ''}
+  <div class="logs-drop${o.dragging ? ' logs-drop-on' : ''}${o.busy ? ' logs-drop-busy' : ''}" data-logs="drop">
+    ${ICON.file}
+    <label class="logs-btn logs-file"><input type="file" accept=".vkx" data-logs="file"${o.busy ? ' disabled' : ''} />${o.busy ? 'Reading…' : 'Choose a .vkx file'}</label>
+    <p class="logs-drop-hint">${o.busy ? `<span role="status">${esc(o.busy)}</span>` : 'or drop it here'}</p>
+  </div>
   ${o.error ? `<p class="logs-error" role="alert">${esc(o.error)}</p>` : ''}
-  <p class="logs-muted">${esc(SHARE_LINE)}</p>
+  <div class="logs-pick-foot">${shareHtml()}${infoHtml(UPLOAD_BULLETS)}</div>
 </section>
 ${footHtml()}`;
 
-export const noTimerHtml = (fileName: string): string => `${crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }, { text: 'Upload' }])}
+export const noTimerHtml = (fileName: string): string => `${UPLOAD_CRUMBS}
 <section class="card logs-card">
   <h2>This log has no start timer</h2>
-  <p><strong>${esc(fileName)}</strong> doesn't have a start from the Vakaros timer, so Recall can't sort it into races yet. Setting the start yourself is coming later.</p>
-  <p>Next time, start the countdown on the Vakaros before the gun and the start is saved with the log.</p>
-  <p><button type="button" class="logs-btn-quiet" data-logs="again">Choose another file</button></p>
+  <p class="logs-caption"><strong>${esc(fileName)}</strong> doesn't have a start from the Vakaros timer, so Recall can't sort it into races yet.</p>
+  ${infoHtml(['Next time, start the countdown on the Vakaros before the gun and the start is saved with the log.', 'Setting the start yourself is coming later.'])}
+  <div class="logs-actions logs-actions-start"><button type="button" class="logs-btn-quiet" data-logs="again">Choose another file</button></div>
 </section>`;
 
 const SKIP_TEXT: Record<'short' | 'still', string> = {
@@ -165,10 +241,10 @@ export function reviewHtml(m: ReviewModel): string {
   const skipped = m.races.filter((r) => r.skip);
   const picked = m.races.filter((r) => !r.skip || r.include).length;
   const options = CLASS_LIST.map((c) => `<option value="${esc(c)}"${c === m.boatClass ? ' selected' : ''}>${esc(c)}</option>`).join('');
-  return `${crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }, { text: 'Upload' }])}
+  return `${UPLOAD_CRUMBS}
 <form class="card logs-card logs-review" data-logs="review" novalidate>
   <h2>Check your log</h2>
-  <p class="logs-muted">${esc(m.fileName)} · ${plural(m.races.length, 'start')} found${skipped.length ? `, ${skipped.length} skipped` : ''}</p>
+  <p class="logs-caption logs-muted">${esc(m.fileName)} · ${plural(m.races.length, 'start')} found${skipped.length ? `, ${skipped.length} skipped` : ''}</p>
   ${found.length ? `<ul class="logs-rvs">${found.map(reviewRaceHtml).join('')}</ul>` : ''}
   ${skipped.length ? `<ul class="logs-rvs">${skipped.map(reviewRaceHtml).join('')}</ul>` : ''}
   ${m.over ? `<p class="logs-muted">This file has ${plural(m.over, 'more start')} after these; Recall takes the first 12.</p>` : ''}
@@ -181,11 +257,11 @@ export function reviewHtml(m: ReviewModel): string {
     </label>
   </div>
   ${m.sailError ? `<p id="logs-sail-err" class="logs-error" role="alert">${esc(m.sailError)}</p>` : ''}
-  <p class="logs-share">${esc(SHARE_LINE)}</p>
+  ${shareHtml()}
   ${m.error ? `<p class="logs-error" role="alert">${esc(m.error)}</p>` : ''}
   <div class="logs-actions">
     <button type="button" class="logs-btn-quiet" data-logs="again">Choose another file</button>
-    <button type="submit" class="logs-btn"${picked ? '' : ' disabled'}>Upload ${plural(picked, 'start')}</button>
+    <button type="submit" class="logs-btn"${picked ? '' : ' disabled'}>${ICON.upload}Upload ${plural(picked, 'start')}</button>
   </div>
 </form>`;
 }
@@ -194,12 +270,19 @@ export type RaceProgress = { gunMs: number; state: 'waiting' | 'uploading' | 'do
 
 const PROGRESS_TEXT: Record<RaceProgress['state'], string> = { waiting: 'Waiting', uploading: 'Uploading…', done: 'Uploaded', failed: "Couldn't upload" };
 
+const failedRowHtml = (r: RaceProgress): string =>
+  `<li class="logs-pg-failed">${ICON.failed}<span class="logs-pg-text"><strong>${esc(startLabel(r.gunMs))}</strong><span class="logs-pg-msg">${esc(r.message ?? "Couldn't upload")}</span></span></li>`;
+
 export function progressHtml(rows: RaceProgress[]): string {
-  return `${crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }, { text: 'Upload' }])}
+  return `${UPLOAD_CRUMBS}
 <section class="card logs-card">
   <h2>Uploading</h2>
   <ul class="logs-progress" aria-live="polite">${rows
-    .map((r) => `<li class="logs-pg-${r.state}"><strong>${esc(startLabel(r.gunMs))}</strong> <span>${PROGRESS_TEXT[r.state]}${r.message ? `: ${esc(r.message)}` : ''}</span></li>`)
+    .map((r) =>
+      r.state === 'failed'
+        ? failedRowHtml(r)
+        : `<li class="logs-pg-${r.state}">${r.state === 'done' ? ICON.done : '<span class="logs-ic logs-dot" aria-hidden="true"></span>'}<span class="logs-pg-text"><strong>${esc(startLabel(r.gunMs))}</strong><span class="logs-pg-msg">${PROGRESS_TEXT[r.state]}</span></span></li>`,
+    )
     .join('')}</ul>
 </section>`;
 }
@@ -209,15 +292,17 @@ export function doneHtml(o: { sail: string; done: Uploaded[]; failed: RaceProgre
   for (const u of o.done) if (!days.has(u.dayId)) days.set(u.dayId, u);
   const replaced = o.done.reduce((s, u) => s + u.replaced, 0);
   const links = [...days.values()]
-    .map((u) => `<li><a class="logs-btn" href="${esc(logsPath({ kind: 'day', dayId: u.dayId }))}" data-logs-nav>See ${esc(u.day.name)} · ${esc(u.day.dateLabel)}</a></li>`)
+    .map((u) => `<a class="logs-btn" href="${esc(logsPath({ kind: 'day', dayId: u.dayId }))}" data-logs-nav>See ${esc(u.day.name)} · ${esc(u.day.dateLabel)}</a>`)
     .join('');
-  return `${crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }, { text: 'Upload' }])}
+  const doneRows = o.done
+    .map((u) => `<li class="logs-pg-done">${ICON.done}<span class="logs-pg-text"><strong>${esc(u.race.label)}</strong><span class="logs-pg-msg">${esc(u.day.name)} · ${esc(u.day.dateLabel)}</span></span></li>`)
+    .join('');
+  return `${UPLOAD_CRUMBS}
 <section class="card logs-card logs-done">
   <h2>${o.done.length ? `${esc(o.sail)} is up` : 'Nothing was uploaded'}</h2>
-  ${o.done.length ? `<ul class="logs-done-list">${o.done.map((u) => `<li><strong>${esc(u.race.label)}</strong> · ${esc(u.day.name)} · ${esc(u.day.dateLabel)}</li>`).join('')}</ul>` : ''}
+  ${o.done.length ? `<p class="logs-caption logs-muted">${plural(o.done.length, 'start')} added.</p>` : ''}
+  <ul class="logs-progress">${doneRows}${o.failed.map(failedRowHtml).join('')}</ul>
   ${replaced ? `<p class="logs-muted">This replaced your earlier log of ${esc(o.sail)} in ${plural(replaced, 'start')}.</p>` : ''}
-  ${o.failed.length ? `<ul class="logs-progress">${o.failed.map((r) => `<li class="logs-pg-failed"><strong>${esc(startLabel(r.gunMs))}</strong> <span>${esc(r.message ?? "Couldn't upload")}</span></li>`).join('')}</ul>` : ''}
-  <ul class="logs-done-links">${links}</ul>
-  <p><button type="button" class="logs-btn-quiet" data-logs="again">Upload another log</button></p>
+  <div class="logs-actions logs-actions-start">${links}<button type="button" class="logs-btn-quiet" data-logs="again">Upload another log</button></div>
 </section>`;
 }
