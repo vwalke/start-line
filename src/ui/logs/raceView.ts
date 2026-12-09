@@ -10,13 +10,15 @@ import { bearingVec, dot, len, sub, vecBearing, wrap180, type Vec } from '../../
 import { biasAngle, biasSensitivityM, lineBias, PLENTY_SAMPLES } from '../../analysis/line';
 import { raceProjection } from '../../analysis/prepare';
 import { makeTwdAt, windPoints } from '../../analysis/wind';
+import { gunReadout } from '../../analysis/startSummary';
 import type { BoatResult, LegKind, RaceAnalysis } from '../../analysis/types';
 import type { LatLon, RaceData, Track } from '../../data/types';
-import type { LogRace } from '../../data/logs/race';
+import { LINE_SPREAD_WARN_M, type LogRace } from '../../data/logs/race';
+import { gunReadoutCells } from '../gunReadout';
 import { rotator } from '../charts';
 import { legRanges, timeRange } from '../mapPieces';
 import type { Box } from '../view';
-import { f0 } from '../format';
+import { f0, f1 } from '../format';
 import { warnChip, type Chip, type KeyLine } from '../info';
 
 /** The scrubber opens this long before the gun (the payload starts 5 min out). */
@@ -88,12 +90,12 @@ export function startKey(a: RaceAnalysis, lr: Pick<LogRace, 'line'>): KeyLine {
   const fav = b.favored === 'square' ? 'Square line' : `${b.favored === 'left' ? 'Pin' : 'RC'} fav. ${f0(biasAngle(b))}° · ${f0(b.byM)} m`;
   const chips: Chip[] = [{ text: `Line ${f0(a.line.lengthM)} m` }, { text: fav }, ...windChips(a)];
   if (line.boats > 1) chips.push({ text: `line from ${line.boats} boats' pings` });
-  if (line.spreadM > 15) chips.push(warnChip(`pinged ends ${f0(line.spreadM)} m apart`, "The boats' pings of one end differ this much; the line is the middle of them."));
+  if (line.spreadM > LINE_SPREAD_WARN_M) chips.push(warnChip(`pinged ends ${f0(line.spreadM)} m apart`, "The boats' pings of one end differ this much; the line is the middle of them."));
   return {
     chips,
     bullets: [
       `The line is where ${line.boats > 1 ? "the boats' Vakaros units" : "the boat's Vakaros"} pinged the pin and boat ends, the last pings before the gun${line.boats > 1 ? ', the middle of them' : ''}.`,
-      'Bows at the gun, with the last minute of each track. Numbers on the bows are meters behind the line.',
+      'Bows at the gun, with the last minute of each track. Numbers on the bows are meters to the line.',
       `Favored end against the estimated wind; 5° of wind shift moves it ${f0(biasSensitivityM(a.line.lengthM))} m.`,
       ...windBullets(a),
     ],
@@ -105,13 +107,34 @@ export function startTableKey(a: RaceAnalysis): KeyLine {
   return {
     chips: [{ text: 'at the gun' }],
     bullets: [
-      'DTL: bow distance behind the line at the gun, from the log.',
-      'Late: that distance at the speed toward the line, in seconds.',
+      'To line: the bow’s distance to the line at the gun, from the log.',
+      'Late: for a boat still short of the line at the gun, that distance at its speed toward the line, in seconds.',
       'Line pos: 0% pin end, 100% committee boat (RC) end.',
       `TWA against the estimated wind: S starboard tack, P port.${a.hasHeel ? ' Heel to leeward, from the Vakaros.' : ''}`,
       'Tap a column to sort, a row to pick the boat.',
     ],
   };
+}
+
+/**
+ * Boat `b` at the gun, the cells a Vakaros start display shows (gunReadout), with the distance to the line unsigned
+ * and Late only for a boat still short of the line: a log has no race committee call, so nothing reads as early.
+ */
+export function gunCells(b: Pick<BoatResult, 'start'>): { label: string; value: string; title: string }[] {
+  const r = gunReadout(b);
+  if (!r) return [];
+  const cells = gunReadoutCells({ ...r, dtlM: r.dtlM == null ? null : Math.abs(r.dtlM) }).map((c) =>
+    c.label === 'Dist. to line' ? { ...c, label: 'To line', title: 'Bow to the line at the gun' } : c,
+  );
+  const st = b.start;
+  if (st?.lateS != null && st.lateS >= 0 && st.dtlM >= 0) cells.push({ label: 'Late', value: `${f1(st.lateS)} s`, title: 'Distance to the line at the gun over the speed toward it' });
+  return cells;
+}
+
+/** The one plain line when some logs of a start couldn't be read ("Couldn't load 1 of 4 logs."); null when all loaded. */
+export function loadNote(failed: number, total: number): string | null {
+  if (failed <= 0) return null;
+  return `Couldn't load ${failed} of ${total} ${total === 1 ? 'log' : 'logs'}.`;
 }
 
 /** The legs card's key line: how the legs were found, the marks placed from the tracks. */

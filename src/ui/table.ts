@@ -115,20 +115,21 @@ export function sortRanks(
 export const rankCell = (r: SortRank | null | undefined): string =>
   r == null ? '—' : r.tied ? `<span title="Tied ${ordinal(r.n)}">=${r.n}</span>` : String(r.n);
 
-const findCol = (a: RaceAnalysis, key: string): Col | undefined => startColumns(a).find((c) => c.key === key) ?? legColumns(a).find((c) => c.key === key);
+const findCol = (a: RaceAnalysis, key: string, o: TableOptions = {}): Col | undefined =>
+  startColumns(a, o.places ?? true).find((c) => c.key === key) ?? legColumns(a, o.places ?? true).find((c) => c.key === key);
 
 /** Which of this race's tables has column `key` (null: neither; a saved sort may name a leg another race lacks). */
-export function sortTable(a: RaceAnalysis, key: string): TableId | null {
-  if (startColumns(a).some((c) => c.key === key)) return 'start';
-  return legColumns(a).some((c) => c.key === key) ? 'legs' : null;
+export function sortTable(a: RaceAnalysis, key: string, o: TableOptions = {}): TableId | null {
+  if (startColumns(a, o.places ?? true).some((c) => c.key === key)) return 'start';
+  return legColumns(a, o.places ?? true).some((c) => c.key === key) ? 'legs' : null;
 }
 
 /** Whether either of this race's tables has a column `key`. */
 export const hasSortKey = (a: RaceAnalysis, key: string): boolean => sortTable(a, key) != null;
 
 /** `nextSort` for a column of this race's tables (unknown keys leave the sort as it is). */
-export function toggleSort(a: RaceAnalysis, cur: SortState | null, key: string): SortState | null {
-  const col = findCol(a, key);
+export function toggleSort(a: RaceAnalysis, cur: SortState | null, key: string, o: TableOptions = {}): SortState | null {
+  const col = findCol(a, key, o);
   return col ? nextSort(cur, key, col.first) : cur;
 }
 
@@ -311,7 +312,11 @@ function startPlaceCol(key: string): Col {
   };
 }
 
-/** The start table: place, DTL (Vakaros and ours), late, line position, speed and TWA at the gun; `places` false: no finish or start place. */
+/**
+ * The start table: place, DTL (Vakaros and ours), late, line position, speed and TWA at the gun. `places` false (boat
+ * logs): no finish or start place, the distance to the line unsigned and Late only for a boat behind the line, so
+ * nothing reads as early or over without a race committee call.
+ */
 function startColumns(a: RaceAnalysis, places = true): Col[] {
   const hasVakaros = a.boats.some((b) => b.start && b.start.rcStatus !== 'none');
   const dtlCols: Col[] = hasVakaros
@@ -338,17 +343,34 @@ function startColumns(a: RaceAnalysis, places = true): Col[] {
           cls: 'num muted',
         },
       ]
-    : [
-        {
-          key: 'ours',
-          head: 'DTL<br><small>@gun m</small>',
-          title: 'Bow distance behind the line at the gun (bow-corrected).',
-          sort: (b) => b.start?.dtlM,
-          first: 'asc',
-          prec: 1 as const,
-          cell: oursCell,
-        },
-      ];
+    : places
+      ? [
+          {
+            key: 'ours',
+            head: 'DTL<br><small>@gun m</small>',
+            title: 'Bow distance behind the line at the gun (bow-corrected).',
+            sort: (b) => b.start?.dtlM,
+            first: 'asc',
+            prec: 1 as const,
+            cell: oursCell,
+          },
+        ]
+      : [
+          {
+            key: 'ours',
+            head: 'To line<br><small>@gun m</small>',
+            title: 'Bow distance to the line at the gun (bow-corrected).',
+            sort: (b) => (b.start ? Math.abs(b.start.dtlM) : null),
+            first: 'asc',
+            prec: 1 as const,
+            cell: (b) => (b.start ? f1(Math.abs(b.start.dtlM)) : '—'),
+          },
+        ];
+  /** Late as shown: the log variant only for a boat behind the line at the gun. */
+  const lateOf = (b: BoatResult): number | null => {
+    const v = b.start ? shownLateS(b.start) : null;
+    return !places && v != null && (v < 0 || b.start!.dtlM < 0) ? null : v;
+  };
   return [
     ...(places ? [finCol(a, 's.fin'), boatCol(a, 's.boat'), startPlaceCol('start')] : [boatCol(a, 's.boat')]),
     ...dtlCols,
@@ -356,12 +378,15 @@ function startColumns(a: RaceAnalysis, places = true): Col[] {
       key: 'late',
       head: 'Late<br><small>s</small>',
       title: 'Our DTL ÷ speed toward the line at the gun',
-      rank: (b) => (!places || b.start?.startPlace != null ? (b.start?.lateS ?? null) : null),
+      rank: (b) => (b.start?.startPlace != null ? b.start.lateS : null),
       better: 'low',
-      sort: (b) => (b.start ? shownLateS(b.start) : null),
+      sort: lateOf,
       first: 'asc',
       prec: 1 as const,
-      cell: (b) => f1(b.start ? shownLateS(b.start) : null),
+      cell: (b) => {
+        const v = lateOf(b);
+        return v == null && !places ? '' : f1(v);
+      },
     },
     {
       key: 'line',
@@ -416,7 +441,7 @@ const showsGybes = (kind: LegKind): boolean => kind !== 'upwind';
 
 const KIND_LABEL = { upwind: 'Upwind', downwind: 'Downwind' } as const;
 
-/** An upwind / downwind summary's columns, as a leg's; a partial summary is marked and never ▲/▼ or placed (`places` false: none is). */
+/** An upwind / downwind summary's columns, as a leg's; a partial summary is marked and never ▲/▼ or placed (`places` false: no place, and the table draws no ▲/▼ at all). */
 function summaryCols(kind: 'upwind' | 'downwind', hasHeel: boolean, places = true): Col[] {
   const id = kind === 'upwind' ? 'up' : 'dn';
   const label = KIND_LABEL[kind];
@@ -784,9 +809,10 @@ function header(cols: Col[], sort: SortState | null, by: Col | null): string {
   return `<tr>${top.join('')}</tr>${sub.length ? `<tr>${sub.join('')}</tr>` : ''}`;
 }
 
-function renderTable(a: RaceAnalysis, cols: Col[], id: TableId, highlight: string | null, sort: SortState | null): string {
+function renderTable(a: RaceAnalysis, cols: Col[], id: TableId, highlight: string | null, sort: SortState | null, places = true): string {
+  // Without places (boat logs) there's no best or worst, and no Rank column.
   const marks = cols.map((c) => {
-    if (!c.rank) return new Map<string, 'best' | 'worst'>();
+    if (!c.rank || !places) return new Map<string, 'best' | 'worst'>();
     const vals = a.boats.map((b) => ({ id: b.id, v: c.rank!(b) })).filter((x): x is { id: string; v: number } => x.v != null && Number.isFinite(x.v));
     const m = new Map<string, 'best' | 'worst'>();
     if (vals.length < 3) return m;
@@ -798,7 +824,7 @@ function renderTable(a: RaceAnalysis, cols: Col[], id: TableId, highlight: strin
   const by = (sort && cols.find((c) => c.key === sort.key)) || null;
   const boats = by ? sortBoats(a.boats, by.sort, sort!.dir) : a.boats;
   // Rank only once sorted: in finish order it would only repeat Fin.
-  const ranks = by ? sortRanks(a.boats, by.sort, sort!.dir, (v) => shownVal(v, by.prec)) : null;
+  const ranks = by && places ? sortRanks(a.boats, by.sort, sort!.dir, (v) => shownVal(v, by.prec)) : null;
   const sortKey = sort?.key ?? null;
   const rows = boats
     .map((b) => {
@@ -813,7 +839,7 @@ function renderTable(a: RaceAnalysis, cols: Col[], id: TableId, highlight: strin
       return `<tr data-id="${esc(b.id)}" class="${ACT_ROW}${highlight === b.id ? ' sel' : ''}" tabindex="0">${rank}${tds}</tr>`;
     })
     .join('');
-  return `<table class="metrics ${id}${ranks ? ' ranked' : ''}" data-table="${id}"><thead>${header(cols, sort, by)}</thead><tbody>${rows}${excludedRow(a, cols, highlight, !!ranks, sortKey)}</tbody></table>`;
+  return `<table class="metrics ${id}${ranks ? ' ranked' : ''}" data-table="${id}"><thead>${header(cols, sort, ranks ? by : null)}</thead><tbody>${rows}${excludedRow(a, cols, highlight, !!ranks, sortKey)}</tbody></table>`;
 }
 
 /** The tables' variants: `places` false (boat logs, which carry no results) leaves out every finish, start and rounding place. */
@@ -823,11 +849,11 @@ export interface TableOptions {
 
 /** The start table (notes: `startNotesHtml`, rendered outside its scroller). */
 export const startTable = (a: RaceAnalysis, highlight: string | null, sort: SortState | null = null, o: TableOptions = {}): string =>
-  renderTable(a, startColumns(a, o.places ?? true), 'start', highlight, sort);
+  renderTable(a, startColumns(a, o.places ?? true), 'start', highlight, sort, o.places ?? true);
 
 /** The legs table (notes: `legsNotesHtml`). */
 export const legsTable = (a: RaceAnalysis, highlight: string | null, sort: SortState | null = null, o: TableOptions = {}): string =>
-  renderTable(a, legColumns(a, o.places ?? true), 'legs', highlight, sort);
+  renderTable(a, legColumns(a, o.places ?? true), 'legs', highlight, sort, o.places ?? true);
 
 /** A picked boat that isn't racing: one unranked row at the foot, whatever the sort; no ▲/▼ marks, Rank "—". */
 function excludedRow(a: RaceAnalysis, cols: Col[], highlight: string | null, ranked: boolean, sortKey: string | null = null): string {

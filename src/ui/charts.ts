@@ -415,6 +415,11 @@ export interface StartOptions {
   frame?: StartFrame;
   /** The hulls' smallest length, css px (default BOAT_SHAPE_PX): larger for a picture of the whole line to share. */
   minHullPx?: number;
+  /**
+   * Boat logs (ui/logs/replay.ts): the bow's distance to the line unsigned, and late only for a boat behind it, so no
+   * boat reads as early or over without a race committee call.
+   */
+  unsigned?: boolean;
 }
 
 /**
@@ -518,11 +523,15 @@ export function startSnapshot(a: RaceAnalysis, highlight: string | null, v?: Vie
     const sail = b.sail;
     // The ranked figure (Vakaros, else ours), else ours interpolated across a hole, shown like any other.
     const dtlM = primaryDtlM(st) ?? st.dtlM;
-    const dtl = dtlM != null ? `${f1(dtlM)} m` : '—';
+    const dtl = dtlM != null ? `${f1(opts.unsigned ? Math.abs(dtlM) : dtlM)} m` : '—';
+    const lateS = shownLateS(st);
+    const title = opts.unsigned
+      ? `#${esc(b.sail)}: ${f1(Math.abs(dtlM))} m to the line${lateS != null && lateS >= 0 && dtlM >= 0 ? `, ${f1(lateS)} s late` : ''}, SOG ${f1(st.speedKn)} kn at the gun`
+      : `#${esc(b.sail)}${isNc ? ' (not racing)' : ''}: ${f1(dtlM)} m behind (${st.rank?.source === 'vakaros' ? `Vakaros; ours ${f1(st.dtlM)} m` : 'our track check'})${lateS != null ? `, ${f1(lateS)} s late` : ''}, SOG ${f1(st.speedKn)} kn at the gun`;
     boats.push({
       id: b.id,
       cls: `boat${dim}`,
-      head: `<title>#${esc(b.sail)}${isNc ? ' (not racing)' : ''}: ${f1(dtlM)} m behind (${st.rank?.source === 'vakaros' ? `Vakaros; ours ${f1(st.dtlM)} m` : 'our track check'})${shownLateS(st) != null ? `, ${f1(shownLateS(st))} s late` : ''}, SOG ${f1(st.speedKn)} kn at the gun</title>
+      head: `<title>${title}</title>
       <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${16 * unit}" fill="transparent"/>
       ${shape}`,
       sail,

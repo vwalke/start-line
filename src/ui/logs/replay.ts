@@ -19,8 +19,6 @@ import { fromGun } from '../../data/logs/replay';
 import { easternClockSec, easternZone } from '../../data/logs/time';
 import { boatColor, mapBox, scrubFrame, startSnapshot, trackMap, type TrackMapOptions } from '../charts';
 import { esc, f0, f1 } from '../format';
-import { gunReadoutCells } from '../gunReadout';
-import { gunReadout } from '../../analysis/startSummary';
 import { renderKeyLine } from '../info';
 import { mapScreenOf } from '../mapExtent';
 import type { FullRateSet } from '../mapPieces';
@@ -32,7 +30,7 @@ import { paintTrails } from '../trailLayer';
 import { fitView, type Box, type View } from '../view';
 import { paintWindArrow, windArrowOf } from '../windArrow';
 import { logsPath } from './paths';
-import { LOG_PRE_MS, legsKey, mapKey, readout, startKey, startFrame, startTableKey, startWindow, type ReplayMode } from './raceView';
+import { LOG_PRE_MS, gunCells, legsKey, loadNote, mapKey, readout, startKey, startFrame, startTableKey, startWindow, type ReplayMode } from './raceView';
 import { teleChart, teleControls, teleCursorX, teleKey, teleLayout, teleSeries, type TeleMetric, type TeleSeries } from './telemetry';
 import { crumbsHtml, footHtml } from './views';
 
@@ -79,7 +77,7 @@ const SECTIONS = `
       </div>
     </div>
   </div>
-  <div class="tablewrap"><table class="metrics logs-now" data-logs="now"></table></div>
+  <div class="tablewrap logs-now-wrap"><table class="metrics logs-now" data-logs="now"></table></div>
   <div class="capline" data-logs="map-cap"></div>
 </section>
 <section class="card" data-logs="sog-card" hidden>
@@ -233,13 +231,11 @@ ${footHtml()}`;
     q('start-table-card').hidden = !has;
     if (has) {
       const el = q('start');
-      el.innerHTML = startSnapshot(a, highlight, undefined, 'boat', { widthPx: el.clientWidth || undefined, names: 'all' });
+      el.innerHTML = startSnapshot(a, highlight, undefined, 'boat', { widthPx: el.clientWidth || undefined, names: 'all', unsigned: true });
       renderKeyLine(q('start-cap'), startKey(a, lr));
       const gunEl = q('gun');
       const b = a.boats.find((x) => x.id === (highlight ?? (a!.boats.length === 1 ? a!.boats[0].id : '')));
-      const r = b ? gunReadout(b) : null;
-      const cells = r ? gunReadoutCells(r) : [];
-      if (b?.start?.lateS != null && b.start.lateS >= 0) cells.push({ label: 'Late', value: `${f1(b.start.lateS)} s`, title: 'Distance to the line at the gun over the speed toward it' });
+      const cells = b ? gunCells(b) : [];
       gunEl.hidden = !b || !cells.length;
       gunEl.innerHTML = b && cells.length
         ? `<p class="gr-head">${esc(b.sail)} at the gun</p><dl class="gun-readout" aria-label="${esc(`${b.sail} at the gun`)}">${cells.map((c) => `<div class="gr-cell" title="${esc(c.title)}"><dt>${esc(c.label)}</dt><dd>${esc(c.value)}</dd></div>`).join('')}</dl>`
@@ -257,7 +253,7 @@ ${footHtml()}`;
     q('sog-card').hidden = !shown.boats.some((b) => b.runs.length);
     q('sog-window').innerHTML = startSogControls(sogWindow);
     const el = q('sog');
-    el.innerHTML = startSogChart(a, highlight, sogWindow, { widthPx: el.clientWidth || undefined }, shown);
+    el.innerHTML = startSogChart(a, highlight, sogWindow, { widthPx: el.clientWidth || undefined, empty: '' }, shown);
     const key = startSogKey(shown, sogWindow);
     if (!shown.boats.some((b) => b.cross)) key.chips = key.chips.filter((c) => c.swatch !== 'dot');
     renderKeyLine(q('sog-cap'), { chips: key.chips, bullets: key.bullets.filter((x) => lineShown() || !/^Dot:/.test(x)) });
@@ -377,8 +373,8 @@ ${footHtml()}`;
     if (btn && btn.dataset.pick != null) return select(btn.dataset.pick || null);
     if (btn?.dataset.sort && a) {
       const inStart = !!btn.closest('[data-logs="start-table"]');
-      if (inStart) startSort = toggleSort(a, startSort, btn.dataset.sort);
-      else legsSort = toggleSort(a, legsSort, btn.dataset.sort);
+      if (inStart) startSort = toggleSort(a, startSort, btn.dataset.sort, { places: false });
+      else legsSort = toggleSort(a, legsSort, btn.dataset.sort, { places: false });
       return inStart ? renderStart() : renderLegs();
     }
     // The telemetry chart: tap a moment to replay it (the whole race when it's outside the start's window).
@@ -436,6 +432,7 @@ ${footHtml()}`;
     );
     if (!alive) return;
     const inputs = got.filter((x): x is LogBoatInput => !!x);
+    const note = loadNote(got.length - inputs.length, got.length);
     try {
       if (!inputs.length) throw new Error('no logs');
       lr = logRaceData({ gunMs: gun, label: race.label, fleet: race.fleet, place: view.day.name }, inputs);
@@ -449,7 +446,7 @@ ${footHtml()}`;
     const ends = a.drawings.map((d) => d.segments.at(-1)?.t.at(-1) ?? gun);
     raceWin = { t0: gun - LOG_PRE_MS, t1: Math.max(gun + 60_000, ...ends) };
     highlight = a.boats.length === 1 ? a.boats[0].id : null;
-    body.innerHTML = SECTIONS;
+    body.innerHTML = `${note ? `<p class="logs-muted logs-load-note" role="status">${esc(note)}</p>` : ''}${SECTIONS}`;
     tele = teleSeries(a, lr.data, raceWin.t0, raceWin.t1);
     t = startWindow(a, raceWin).t0;
     lastW = body.clientWidth;

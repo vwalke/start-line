@@ -1983,19 +1983,24 @@ html:not([data-route='logs']) #logs { display: none; }
 .logs-table .metrics .sticky1 { left: 0; }
 .logs-table .metrics.ranked .sticky1 { left: var(--rank-w); }
 table.logs-now { margin-top: 8px; }
+/* The readout scrolls sideways on its own; on a phone its last column clears the chat button over the card's corner. */
+.logs-now-wrap { overflow-x: auto; }
+@media (max-width: 600px) {
+  .logs-now th:last-child, .logs-now td:last-child { padding-right: 64px; }
+}
 .logs-now td.boat { font-weight: 700; }
 /* The telemetry chart: drawn at the card's width, as Start Speed Control. */
 .logs-tele-wrap { margin-top: 6px; }
 svg.chart.logs-tele { max-height: none; touch-action: pan-y; cursor: crosshair; }
-svg .tl-band { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
-svg .tl-grid { stroke: var(--rule); stroke-width: 1; }
-svg .tl-grid.zero { stroke: var(--ink-3); }
-svg .tl-axis, svg .tl-unit, svg .tl-leg { fill: var(--ink-3); font-variant-numeric: tabular-nums; }
-svg .tl-leg { font-weight: 600; }
-svg .tl-gun { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
-svg .tl-line { fill: none; stroke-linejoin: round; stroke-linecap: round; opacity: 0.9; cursor: pointer; }
-svg .tl-line.dim { opacity: 0.2; }
-svg .tl-line.on { opacity: 1; }
-svg .tl-turn { stroke: var(--ink-2); stroke-width: 1.5; }
-svg .tl-turn.gybe { stroke: var(--accent); }
-svg .tl-cursor { stroke: var(--accent); stroke-width: 1.5; pointer-events: none; }
+svg.logs-tele .tl-band { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
+svg.logs-tele .tl-grid { stroke: var(--rule); stroke-width: 1; }
+svg.logs-tele .tl-grid.zero { stroke: var(--ink-3); }
+svg.logs-tele .tl-axis, svg.logs-tele .tl-unit, svg.logs-tele .tl-leg { fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+svg.logs-tele .tl-leg { font-weight: 600; }
+svg.logs-tele .tl-gun { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg.logs-tele .tl-line { fill: none; stroke-linejoin: round; stroke-linecap: round; opacity: 0.9; cursor: pointer; }
+svg.logs-tele .tl-line.dim { opacity: 0.2; }
+svg.logs-tele .tl-line.on { opacity: 1; }
+svg.logs-tele .tl-turn { stroke: var(--ink-2); stroke-width: 1.5; }
+svg.logs-tele .tl-turn.gybe { stroke: var(--accent); }
+svg.logs-tele .tl-cursor { stroke: var(--accent); stroke-width: 1.5; pointer-events: none; }
