@@ -7,10 +7,9 @@
 import { createPaywall } from '../paywall';
 import { deleteFile, getDay, listDays, LogsError, type DayListItem } from '../../data/logs/api';
 import { parseLogsPath, logsPath, type LogsView } from './paths';
-import { dayHtml, daysHtml, signedOutHtml } from './views';
+import { crumbsHtml, dayHtml, daysHtml, errorHtml, loadingHtml, signedOutHtml } from './views';
 import { startUpload, type UploadFlow } from './upload';
 import { startReplay, type Replay } from './replay';
-import { esc } from '../format';
 
 export function startLogs(): void {
   const root = document.getElementById('logs');
@@ -28,8 +27,9 @@ export function startLogs(): void {
     eventTitle: () => '',
   });
 
-  const errorHtml = (e: unknown): string =>
-    `<section class="card logs-card"><h2>Couldn't load boat logs</h2><p>${esc(e instanceof LogsError ? e.message : 'Something went wrong. Try again in a minute.')}</p><p><a href="${logsPath({ kind: 'days' })}" data-logs-nav>Back to boat logs</a></p></section>`;
+  const failHtml = (e: unknown): string => errorHtml(e instanceof LogsError ? e.message : 'Something went wrong. Try again in a minute.');
+  /** Inside a day: back to the regattas or the days while it loads. */
+  const dayLoading = (): string => loadingHtml(crumbsHtml([{ text: 'Boat logs', href: logsPath({ kind: 'days' }) }]));
 
   async function show(view: LogsView): Promise<void> {
     const my = ++gen;
@@ -47,7 +47,7 @@ export function startLogs(): void {
       if (view.kind === 'days') {
         const q = new URLSearchParams(location.search).get('q')?.trim() ?? '';
         if (!days || days.q !== q) {
-          root!.innerHTML = '<p class="logs-muted" role="status">Loading…</p>';
+          root!.innerHTML = loadingHtml();
           const got = await listDays({ q });
           if (my !== gen) return;
           days = { list: got.days, next: got.next, q };
@@ -55,7 +55,7 @@ export function startLogs(): void {
         root!.innerHTML = daysHtml({ days: days.list, next: days.next, q });
         return;
       }
-      root!.innerHTML = '<p class="logs-muted" role="status">Loading…</p>';
+      root!.innerHTML = dayLoading();
       const day = await getDay(view.dayId);
       if (my !== gen) return;
       if (view.kind === 'day') {
@@ -73,7 +73,7 @@ export function startLogs(): void {
         root!.innerHTML = signedOutHtml(canSignIn);
         return;
       }
-      root!.innerHTML = errorHtml(e);
+      root!.innerHTML = failHtml(e);
     }
   }
 
@@ -149,11 +149,11 @@ export function startLogs(): void {
       if (after && after.races.length) root!.innerHTML = dayHtml(after);
       else go(logsPath({ kind: 'days' }));
     } catch (e) {
-      root!.innerHTML = errorHtml(e);
+      root!.innerHTML = failHtml(e);
     }
   }
 
-  root.innerHTML = '<p class="logs-muted" role="status">Loading…</p>';
+  root.innerHTML = loadingHtml();
   void paywall.ready.then(() => {
     root.innerHTML = '';
     void syncMe();

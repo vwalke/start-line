@@ -1390,8 +1390,11 @@ The flow, in a Web Worker (`src/vkxWorker.ts`):
    It reads position rows (0x02, with heading, heel and trim from the
    body-fixed quaternion, which match the feed's heading, roll and pitch),
    declination (0x03), timer events (0x04) and line pings (0x05). Every
-   other known row is skipped by length. An unknown key or a truncated row
-   stops it, keeping what it read and saying why. A non-.vkx file is
+   other known row is skipped by length. An unknown key (a row type newer
+   firmware writes, or a bad byte) skips ahead to the next page end from
+   which the rows read cleanly through two more pages, counting what it
+   skipped; with no such page, or at a truncated row, it stops, keeping
+   what it read and saying why. A non-.vkx file is
    rejected at once. A 10.5 MB day log parses in ~25 ms warm (~50 ms
    cold) in Node.
 2. **Races** (`match.ts`): every gunned race of the division, including
@@ -1426,7 +1429,11 @@ coded:
 | COG, heading, heel, trim | 0.1° |
 
 All of it is gzipped, with a JSON header: ids, gun, device sn, sail, rate,
-counts, span, timer events and line pings from 1 h before the gun,
+counts, span, timer events and line pings from 1 h before the gun
+(`src/data/vkx/events.ts`: some firmware writes each line end about once a
+second all day, so a ping is kept only when its end moved 3 m, every 5 min,
+and as the latest of each end at the gun; at most 400 pings and 100 timer
+events, nearest the gun),
 declination, and the source file's SHA-256. USA 833 on Fri Sep 11 2026:
 R7 ≈ 410–465 KiB (67–76k samples), R8 327 KiB. One level is stored, not
 a decimated copy: a race is a single ~0.4 MB immutable, cached fetch.
@@ -1505,7 +1512,7 @@ Renaming, merging and splitting days and starts, start lines from pings and
 feed linking come in later phases (their columns exist and stay NULL).
 
 **Pages** (`src/ui/logs/*.ts`, routed by `src/landing/route.ts` `routeOf`
-and the inline script in `index.html`): a small **Boat logs** link next to
+and the inline script in `index.html`): a **Boat logs** button next to
 the regatta picker (shown only when the paywall, and so sign-in, is on) opens
 
 | Path | |
@@ -1514,6 +1521,12 @@ the regatta picker (shown only when the paywall, and so sign-in, is on) opens
 | `/regattas/logs/upload` | the upload flow |
 | `/regattas/logs/<dayId>` | that day's starts ("1:55 PM start · 4 boats", the class if any), each boat by sail number and class, "uploaded by a gmail.com sailor" (or "uploaded by you", with **remove**) |
 | `/regattas/logs/<dayId>/<raceId>` | the replay: every boat's track on an SVG plot (sinusoidal equal-area projection, north up, sail-number labels, the app's boat colors) and a scrubber from 5 min before the gun to the end, with each boat's position, SOG and heading at that moment |
+
+Every page starts with a breadcrumb back to the regattas ("‹ Regattas ›
+Boat logs › …"). Captions are one line; explanations sit behind a closed
+"How to read this". A race the server can't read or refuses comes back as a
+plain sentence (`UNREADABLE`, `REFUSED` in `functions/_logs.ts`), with the
+technical reason only in the response's `detail` or `problems`.
 
 Signed out, every page is one card ("Boat logs are for signed-in sailors")
 with the usual sign-in button, and nothing is fetched. All times are US

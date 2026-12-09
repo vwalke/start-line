@@ -5,9 +5,9 @@
  */
 import type { VkxWorkerRequest, VkxWorkerResponse } from '../../vkxWorker';
 import type { Detection } from '../../data/logs/detect';
-import { LogsError, resolveRaces, uploadRace, type Uploaded } from '../../data/logs/api';
+import { LogsError, resolveRaces, uploadErrorText, uploadRace, type Uploaded } from '../../data/logs/api';
 import { knownClass, validSail } from '../../data/logs/boat';
-import { doneHtml, noTimerHtml, pickHtml, progressHtml, reviewHtml, type RaceProgress, type ReviewModel } from './views';
+import { doneHtml, noTimerHtml, pickHtml, progressHtml, readErrorText, reviewHtml, type RaceProgress, type ReviewModel } from './views';
 
 type Flow =
   | { kind: 'pick'; busy?: string; error?: string }
@@ -82,9 +82,7 @@ export function startUpload(root: HTMLElement): UploadFlow {
       const res = await call({ type: 'detect' });
       detection = res.type === 'detected' ? res.detection : { races: [], noTimer: true, over: 0 };
     } catch (e) {
-      const code = (e as { code?: string }).code;
-      const error = code === 'not-vkx' ? `“${file.name}” doesn't look like a Vakaros .vkx log.` : `Couldn't read “${file.name}”: ${(e as Error).message}`;
-      return set({ kind: 'pick', error });
+      return set({ kind: 'pick', error: readErrorText(file.name, (e as { code?: string }).code) });
     }
     if (!alive) return;
     if (detection.noTimer || !detection.races.length) return set({ kind: 'noTimer', fileName: file.name });
@@ -132,8 +130,8 @@ export function startUpload(root: HTMLElement): UploadFlow {
     try {
       const res = await call({ type: 'packLogs', guns, sail, boatClass });
       packed = res.type === 'packedLogs' ? res.payloads : [];
-    } catch (e) {
-      m.error = `Couldn't prepare the upload: ${(e as Error).message}`;
+    } catch {
+      m.error = "Couldn't get these races ready to send. Try again, or reload the page and pick the file again.";
       return set({ kind: 'review', model: m });
     }
     const done: Uploaded[] = [];
@@ -153,7 +151,7 @@ export function startUpload(root: HTMLElement): UploadFlow {
         row.state = 'done';
       } catch (e) {
         row.state = 'failed';
-        row.message = e instanceof LogsError ? e.message : (e as Error).message;
+        row.message = uploadErrorText(e);
       }
       render();
     }
@@ -181,9 +179,24 @@ export function startUpload(root: HTMLElement): UploadFlow {
     ev.preventDefault();
     void submit(flow.model);
   };
+  const onDrag = (ev: DragEvent): void => {
+    if (flow.kind !== 'pick' || flow.busy || !ev.dataTransfer?.types.includes('Files')) return;
+    ev.preventDefault();
+    const on = ev.type !== 'dragleave' && !!(ev.target as HTMLElement).closest?.('[data-logs="drop"]');
+    root.querySelector('[data-logs="drop"]')?.classList.toggle('logs-drop-on', on);
+  };
+  const onDrop = (ev: DragEvent): void => {
+    if (flow.kind !== 'pick' || flow.busy) return;
+    ev.preventDefault();
+    const file = ev.dataTransfer?.files?.[0];
+    if (file) void pick(file);
+  };
   root.addEventListener('change', onChange);
   root.addEventListener('click', onClick);
   root.addEventListener('submit', onSubmit);
+  root.addEventListener('dragover', onDrag);
+  root.addEventListener('dragleave', onDrag);
+  root.addEventListener('drop', onDrop);
   render();
 
   return {
@@ -192,6 +205,9 @@ export function startUpload(root: HTMLElement): UploadFlow {
       root.removeEventListener('change', onChange);
       root.removeEventListener('click', onClick);
       root.removeEventListener('submit', onSubmit);
+      root.removeEventListener('dragover', onDrag);
+      root.removeEventListener('dragleave', onDrag);
+      root.removeEventListener('drop', onDrop);
       worker?.terminate();
       worker = null;
     },

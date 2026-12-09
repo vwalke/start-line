@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { logsPath, parseLogsPath, type LogsView } from '../src/ui/logs/paths';
-import { dayHtml, dayLine, daysHtml, doneHtml, noTimerHtml, pickHtml, progressHtml, reviewHtml, SHARE_LINE, signedOutHtml, SIGNED_OUT_TITLE, uploaderLine, type ReviewModel } from '../src/ui/logs/views';
+import { dayHtml, dayLine, daysHtml, doneHtml, errorHtml, loadingHtml, noTimerHtml, pickHtml, progressHtml, readErrorText, reviewHtml, SHARE_LINE, signedOutHtml, SIGNED_OUT_TITLE, uploaderLine, type ReviewModel } from '../src/ui/logs/views';
+import { LogsError, uploadErrorText } from '../src/data/logs/api';
+import { UNREADABLE } from '../functions/_logs';
+import { esc } from '../src/ui/format';
 import { knownClass, normalizeSail, sameBoat, validSail } from '../src/data/logs/boat';
 import { fromGun, projection, stateAt, thinned } from '../src/data/logs/replay';
 import type { DayView } from '../src/data/logs/api';
@@ -144,8 +147,55 @@ describe('boat-log copy', () => {
       doneHtml({ sail: 'USA 833', done: [], failed: [] }),
       signedOutHtml(true),
       signedOutHtml(false),
+      doneHtml({ sail: 'USA 833', done: [], failed: [{ gunMs: GUN, state: 'failed', message: UNREADABLE }] }),
+      errorHtml('Boat logs are unavailable right now. Try again in a minute.'),
+      loadingHtml(),
     ].map(text);
     for (const t of all) expect(t).not.toMatch(FORBIDDEN);
+  });
+
+  const pages = (): [string, string][] => [
+    ['days', daysHtml({ days: [], next: null, q: '' })],
+    ['day', dayHtml(day)],
+    ['pick', pickHtml()],
+    ['review', reviewHtml(review)],
+    ['no timer', noTimerHtml('a.vkx')],
+    ['progress', progressHtml([{ gunMs: GUN, state: 'uploading' }])],
+    ['done', doneHtml({ sail: 'USA 833', done: [], failed: [] })],
+    ['signed out', signedOutHtml(true)],
+    ['error', errorHtml('x')],
+    ['loading', loadingHtml()],
+  ];
+
+  it('every page starts with the way back to the regattas', () => {
+    for (const [name, html] of pages()) {
+      const crumbs = html.trimStart();
+      expect(crumbs.startsWith('<nav class="logs-crumbs" aria-label="Breadcrumb">'), name).toBe(true);
+      expect(crumbs, name).toMatch(/^<nav[^>]*><ol><li><a href="\/regattas" class="logs-crumb-home">.*?Regattas<\/a><\/li>/);
+      // Leaving for the regattas is a real page load, not a boat-log move.
+      expect(crumbs.match(/<a href="\/regattas" class="logs-crumb-home">/)?.[0], name).not.toContain('data-logs-nav');
+    }
+    expect(text(dayHtml(day))).toContain('Regattas › Boat logs › Annapolis, MD');
+  });
+
+  it('captions are one short line; the explaining sits in a closed "How to read this"', () => {
+    for (const html of [daysHtml({ days: [], next: null, q: '' }), pickHtml(), noTimerHtml('a.vkx')]) {
+      expect(html).toContain('<details class="info"><summary>');
+      expect(html).not.toContain('<details class="info" open');
+      for (const m of html.matchAll(/<section class="logs-head">[\s\S]*?<p>([\s\S]*?)<\/p>/g)) expect(text(m[1]).length).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it('failures read as plain English, never an internal reason', () => {
+    expect(readErrorText('a.vkx', 'not-vkx')).toBe("“a.vkx” isn't a Vakaros .vkx log.");
+    expect(readErrorText('a.vkx', 'empty')).toMatch(/no GPS positions/);
+    expect(readErrorText('a.vkx')).toMatch(/^Couldn't read “a.vkx”\./);
+    expect(uploadErrorText(new LogsError(UNREADABLE, 422, 'unreadable'))).toBe(UNREADABLE);
+    expect(uploadErrorText(new LogsError('Recall answered 502.', 502, 'error'))).not.toMatch(/502/);
+    expect(uploadErrorText(new Error('Bad header length'))).not.toMatch(/header/i);
+    const done = doneHtml({ sail: 'USA 833', done: [], failed: [{ gunMs: GUN, state: 'failed', message: UNREADABLE }] });
+    expect(text(done)).toContain('Nothing was uploaded');
+    expect(done).toContain(esc(UNREADABLE));
   });
 
   it('a file with no start timer says so calmly', () => {

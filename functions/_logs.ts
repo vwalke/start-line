@@ -166,6 +166,9 @@ const ok = (body: Record<string, unknown>): Response => jsonOut(200, { ok: true,
 
 export const SIGNIN_TEXT = 'Sign in to see and share boat logs.';
 const UNAVAILABLE_TEXT = 'Boat logs are unavailable right now. Try again in a minute.';
+/** Upload refusals in sailor's words; the technical reason rides along as `detail` or `problems`, never shown. */
+export const UNREADABLE = "Recall couldn't read this race from your log. Try the upload again, and if it fails again, send us a note with Feedback.";
+export const REFUSED = "This race's track didn't pass Recall's checks, so it wasn't saved. If the log looks right to you, send us a note with Feedback.";
 
 /** Any unexpected failure (D1 or R2 down) as a JSON 503, never a bare 500. */
 async function guarded(run: () => Promise<Response>): Promise<Response> {
@@ -282,11 +285,11 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     try {
       track = decodePayloadRaw(await gunzip(gz));
     } catch (e) {
-      if (e instanceof PayloadError) return fail(422, 'unreadable', `Couldn't read that race: ${e.message}.`);
+      if (e instanceof PayloadError) return fail(422, 'unreadable', UNREADABLE, { detail: e.message });
       throw e;
     }
     const problems = logPayloadProblems(track, now);
-    if (problems.length) return fail(422, 'refused', `Refused: ${problems.join('; ')}.`, { problems });
+    if (problems.length) return fail(422, 'refused', REFUSED, { problems });
     const h = track.header;
     const sail = validSail(h.sail);
     if (!sail) return fail(422, 'sail', 'That sail number needs letters and digits only, with at least one digit.');

@@ -106,6 +106,7 @@ export function synthLog(o: SynthOpts): VkxLog {
     declination: [],
     config: { rateHz: hz, bodyFixed: true },
     stop: null,
+    skipped: null,
     newerVersion: false,
   };
 }

@@ -6,8 +6,13 @@
  *
  * Fast path: one DataView pass over the ArrayBuffer, with the 0x02
  * position rows (10 Hz, ~230k a day) written straight into typed arrays (no
- * per-row objects). Parsing stops, keeping what it has read, at an unknown
- * key or a truncated row, and says why (`stop`).
+ * per-row objects). Rows come in pages of about 2 KB: a 0xFF header (the
+ * version byte first), rows, and a 0xFE terminator (its u16 is usually, not
+ * always, the page's length, so it isn't relied on). An unknown key (a row
+ * type newer firmware writes, or a corrupt byte) skips ahead to the next
+ * page end from which the rows read cleanly through RESYNC_PAGES more pages,
+ * and the bytes skipped are counted (`skipped`); with no such page, as at a
+ * truncated row, parsing stops keeping what it has read, and says why (`stop`).
  *
  * Orientation: the 0x02 quaternion is the device in the true NED frame. With
  * the config row's "fixed to body frame" bit set (0x08 bit 0) it is the
@@ -38,6 +43,9 @@ export const ROW_SIZE: Readonly<Record<number, number>> = {
   0xfe: 2,
   0xff: 7,
 };
+
+/** Page ends a resync point must read cleanly through: random bytes never chain ~4 KB of known rows. */
+const RESYNC_PAGES = 2;
 
 /** Newest file format version this parser knows (VKX 1.4). Newer files are read but flagged. */
 export const VKX_MAX_VERSION = 5;
@@ -105,6 +113,8 @@ export interface VkxLog {
   config: { rateHz: number; bodyFixed: boolean } | null;
   /** Why parsing stopped before the end of the file, if it did. */
   stop: { reason: 'unknown-key' | 'truncated'; offset: number; key: number; message: string } | null;
+  /** Page tails skipped past an unknown row type: how many, their bytes, and the keys met. */
+  skipped: { pages: number; bytes: number; keys: number[] } | null;
   /** A file version newer than VKX_MAX_VERSION (parsed by the 1.4 row table). */
   newerVersion: boolean;
 }
@@ -156,13 +166,43 @@ export function parseVkx(buf: ArrayBuffer): VkxLog {
   let config: VkxLog['config'] = null;
   let version = -1;
   let stop: VkxLog['stop'] = null;
+  let skipped: VkxLog['skipped'] = null;
   let n = 0;
   let i = 0;
   const u64 = (o: number): number => dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 4294967296;
+  /** From a page header at `at`: known rows, page after page, through RESYNC_PAGES more page ends (or the file's end). */
+  const cleanFrom = (at: number): boolean => {
+    let ends = 0;
+    for (let k = at; k < len; ) {
+      const size = ROW_SIZE[bytes[k]];
+      if (size === undefined || k + 1 + size > len) return false;
+      if (bytes[k] === 0xff && bytes[k + 1] !== version) return false;
+      if (bytes[k] === 0xfe && ++ends >= RESYNC_PAGES) return true;
+      k += 1 + size;
+    }
+    return true;
+  };
+  /** The next page end after `from` that reads cleanly on: 0xFE, then a page header of this file's version. */
+  const nextPage = (from: number): number => {
+    if (version < 0) return -1;
+    for (let j = from; j + 4 < len; j++) {
+      if (bytes[j] === 0xfe && bytes[j + 3] === 0xff && bytes[j + 4] === version && cleanFrom(j + 3)) return j;
+    }
+    return -1;
+  };
   while (i < len) {
     const key = bytes[i];
     const size = ROW_SIZE[key];
     if (size === undefined) {
+      const j = nextPage(i + 1);
+      if (j > i) {
+        skipped ??= { pages: 0, bytes: 0, keys: [] };
+        skipped.pages++;
+        skipped.bytes += j - i;
+        if (!skipped.keys.includes(key)) skipped.keys.push(key);
+        i = j;
+        continue;
+      }
       stop = { reason: 'unknown-key', offset: i, key, message: `Unknown row type 0x${key.toString(16).padStart(2, '0')} at byte ${i}` };
       break;
     }
@@ -224,6 +264,7 @@ export function parseVkx(buf: ArrayBuffer): VkxLog {
     declination,
     config,
     stop,
+    skipped,
     newerVersion: version > VKX_MAX_VERSION,
   };
 }

@@ -8,11 +8,19 @@ import { fetchLog, type DayBoat, type DayView } from '../../data/logs/api';
 import { fromGun, projection, stateAt, thinned, type Projection } from '../../data/logs/replay';
 import { easternClockSec, easternZone } from '../../data/logs/time';
 import { esc } from '../format';
+import { infoHtml } from '../info';
 import { logsPath } from './paths';
 import { boatColor, crumbsHtml, footHtml } from './views';
 
 const PRE_GUN_MS = 5 * 60_000;
 const PLAY_RATE = 20;
+
+const REPLAY_BULLETS = [
+  "Each track is that boat's own Vakaros log, north up, from 5 minutes before the gun to the end of the race.",
+  'Drag the slider or press Play (20 times real speed). The table shows each boat at that moment.',
+  'Speed is over the ground. Heading is where the bow points, from the Vakaros compass.',
+  'These logs carry no course or start line, so there are no places or line calls here.',
+];
 
 interface Loaded {
   boat: DayBoat;
@@ -38,7 +46,7 @@ export function startReplay(root: HTMLElement, view: DayView, raceId: string): R
     { text: race ? race.label : 'Start' },
   ]);
   if (!race) {
-    root.innerHTML = `${crumbs}<section class="card logs-card"><h2>That start isn't here anymore</h2><p>Its logs may have been removed. <a href="${esc(logsPath({ kind: 'day', dayId: view.day.id }))}" data-logs-nav>See the day</a>.</p></section>`;
+    root.innerHTML = `${crumbs}<section class="card logs-card"><h2>That start isn't here anymore</h2><p class="logs-caption">Its logs may have been removed.</p><div class="logs-actions logs-actions-start"><a class="logs-btn-quiet" href="${esc(logsPath({ kind: 'day', dayId: view.day.id }))}" data-logs-nav>See the day</a></div></section>`;
     return { destroy() {} };
   }
   const gun = race.gunMs;
@@ -50,6 +58,7 @@ export function startReplay(root: HTMLElement, view: DayView, raceId: string): R
     <p>${race.boats.length === 1 ? '1 boat' : `${race.boats.length} boats`} · ${esc(view.day.name)} · ${esc(view.day.dateLabel)} · times ${zone}</p>
   </div>
 </section>
+<div class="logs-tools">${infoHtml(REPLAY_BULLETS)}</div>
 <section class="card logs-replay-card">
   <div class="logs-plot" data-logs="plot"><p class="logs-muted" role="status">Loading the tracks…</p></div>
   <div class="logs-scrub" hidden>

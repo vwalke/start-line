@@ -74,15 +74,58 @@ describe('.vkx parser (trimmed fixture)', () => {
     expect(log.parsedBytes).toBeLessThan(cut.byteLength);
   });
 
-  it('stops at an unknown row type and says where', () => {
-    const b = new Uint8Array(trimVkx().slice(0));
-    // Row boundaries: walk the size table to ~byte 2000, then plant an unknown key.
+  /** Row boundaries: walk the size table to about `at`, and the row offset there. */
+  const rowNear = (b: Uint8Array, at: number): number => {
     let i = 0;
-    while (i < 2000) i += 1 + ROW_SIZE[b[i]];
+    while (i < at) i += 1 + ROW_SIZE[b[i]];
+    return i;
+  };
+
+  it('skips the rest of a page at an unknown row type and reads on', () => {
+    const whole = parseVkx(trimVkx());
+    const b = new Uint8Array(trimVkx().slice(0));
+    const i = rowNear(b, 2000);
     b[i] = 0x99;
+    const log = parseVkx(b.buffer);
+    expect(log.stop).toBeNull();
+    expect(log.parsedBytes).toBe(log.bytes);
+    expect(log.skipped).toMatchObject({ pages: 1, keys: [0x99] });
+    // Only that page's tail is lost: a few dozen fixes of 8,300.
+    expect(log.pos.n).toBeLessThan(whole.pos.n);
+    expect(log.pos.n).toBeGreaterThan(whole.pos.n - 60);
+    expect(log.timers).toHaveLength(whole.timers.length);
+    expect(parseVkx(trimVkx()).skipped).toBeNull();
+  });
+
+  it('reads on past a row type it has never seen, wherever the firmware writes it', () => {
+    const whole = parseVkx(trimVkx());
+    const b = new Uint8Array(trimVkx().slice(0));
+    // Every declination row (13 of them, a page apart) becomes a row type from the future.
+    let planted = 0;
+    for (let i = 0; i < b.length; i += 1 + ROW_SIZE[b[i]]) {
+      if (b[i] === 0x03) {
+        b[i] = 0x99;
+        planted++;
+        i += 1 + ROW_SIZE[0x03];
+        while (i < b.length && !(b[i] === 0xfe && b[i + 3] === 0xff)) i++;
+      }
+    }
+    const log = parseVkx(b.buffer);
+    expect(log.stop).toBeNull();
+    expect(log.skipped?.pages).toBe(planted);
+    expect(log.pos.n).toBeGreaterThan(whole.pos.n * 0.9);
+  });
+
+  it('stops at an unknown row type when nothing after it reads cleanly, and says where', () => {
+    const b = new Uint8Array(trimVkx().slice(0));
+    const i = rowNear(b, 2000);
+    b[i] = 0x99;
+    // Every later page header claims another version: no safe place to pick up again.
+    for (let j = i; j + 4 < b.length; j++) if (b[j] === 0xfe && b[j + 3] === 0xff) b[j + 4] = 0x07;
     const log = parseVkx(b.buffer);
     expect(log.stop).toMatchObject({ reason: 'unknown-key', offset: i, key: 0x99 });
     expect(log.stop!.message).toMatch(/0x99/);
+    expect(log.skipped).toBeNull();
     expect(log.pos.n).toBeGreaterThan(10);
   });
 
