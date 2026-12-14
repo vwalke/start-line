@@ -201,6 +201,20 @@ export const LEG_MAX_X = 3;
 /** …or sailed in under this share of the fleet's median leg time: the leg is unknown (null) everywhere. */
 export const LEG_MIN_TIME_X = 0.3;
 
+/** A leg's SOG, VMG, TWA, heel and trim leave out this much after the gun or the rounding that opens it (traffic at the mark)… */
+export const LEG_TRIM_LEAD_MS = 30_000;
+/** …and this much before the next mark (the finish, on the last leg). */
+export const LEG_TRIM_TAIL_MS = 30_000;
+/** Under this much left between them (a leg under 90 s), those figures cover the whole leg. */
+export const LEG_TRIM_MIN_MS = 30_000;
+
+/** The stretch of the leg [a, e] (ms) its averages cover: [a + LEG_TRIM_LEAD_MS, e − LEG_TRIM_TAIL_MS], else the whole leg (LEG_TRIM_MIN_MS). */
+export function legTrimWindow(a: number, e: number): [number, number] {
+  const s = a + LEG_TRIM_LEAD_MS;
+  const f = e - LEG_TRIM_TAIL_MS;
+  return f - s >= LEG_TRIM_MIN_MS ? [s, f] : [a, e];
+}
+
 type Split = { timeS: number; sogKn: number; vmgKn: number };
 
 /** Whether one leg split is possible against the fleet's medians for that leg (LEG_MAX_KN, LEG_MAX_X, LEG_MIN_TIME_X). */

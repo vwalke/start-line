@@ -76,7 +76,8 @@ describe('distance sailed on the fixtures', () => {
       expect(legs.every((l) => l.distGapS == null)).toBe(true);
       // Same track, same clock: SOG is Dist ÷ time.
       expect(b.sogAvgKn!).toBeCloseTo(b.distM! / M_PER_NM / (b.raceTimeS! / 3600), 9);
-      expect(b.legs.every((l) => l && Math.abs(l.sogKn - l.distM / M_PER_NM / (l.timeS / 3600)) < 1e-9)).toBe(true);
+      // A leg's SOG covers it less its first and last 30 s (legs.ts legTrimWindow); its time and Dist stay mark to mark.
+      expect(b.legs.every((l) => l && Math.abs(l.avgS - (l.timeS - 60)) < 1e-9)).toBe(true);
     }
   });
 

@@ -151,7 +151,7 @@ describe('D13 golden: J/24 Nationals R5 (favoured left, confirmed, steady wind)'
     expect(g.deltaM).toBeGreaterThan(31);
     expect(g.deltaM).toBeLessThan(37); // prototype 34 m
     expect(g.beatS!).toBeGreaterThan(15);
-    expect(g.beatS!).toBeLessThan(21); // prototype 19 s (its VMG 1.78 m/s from the passage; the fleet's beat VMG here 1.9)
+    expect(g.beatS!).toBeLessThan(21); // prototype 19 s (its VMG 1.78 m/s from the passage; the fleet's beat VMG here 2.0, the beat less its first and last 30 s)
     expect(g.empS!).toBeGreaterThan(24);
     expect(g.empS!).toBeLessThan(33); // prototype 28.1 s
     expect(g.confirmed).toBe(true);
@@ -169,7 +169,7 @@ describe('D13 golden: J/24 Nationals R5 (favoured left, confirmed, steady wind)'
       expect(d.card!.confidence).toBe('high');
       expect(d.card!.seconds).toBeGreaterThan(24);
       expect(d.card!.seconds).toBeLessThan(33);
-      expect(cardText(d.card!).sentence).toContain(`took the right mark (looking upwind) — 34 m further downwind, about 18 s on the beat`);
+      expect(cardText(d.card!).sentence).toContain(`took the right mark (looking upwind) — 34 m further downwind, about 17 s on the beat`);
       expect(cardText(d.card!).sentence).toContain(`you lost ${lost} places`);
     }
   });

@@ -28,7 +28,7 @@ import {
   type Vec,
 } from './geo';
 import { fleetTurns, insertBentMarks, isOffset, legCourse, legsAgree, snapTurns } from './course';
-import { checkBounds, dropImpossibleLegs, inferRoundings, legMedians, splitLegs, targetsOf, type Targets, type Waypoint } from './legs';
+import { checkBounds, dropImpossibleLegs, inferRoundings, legMedians, legTrimWindow, splitLegs, targetsOf, type Targets, type Waypoint } from './legs';
 import { SQUARE_LINE_M, awayFromLineThresholdM } from './line';
 import { heelAt, heelSeries, heelStats } from './heel';
 import { cogHeading, detectManoeuvres, headingCheck, manoeuvresByLeg, signedTwa, type HeadingCheck } from './manoeuvres';
@@ -62,7 +62,7 @@ import { finishRank } from './result';
 import { rawHoles } from './rawHoles';
 import { finishStep, type FinishThrough } from './finishThrough';
 import { assessStart, estimateDtl, rankStarts, sampleGap, startDtlM } from './validity';
-import { classifyLeg, closeHauledTackAngle, estimateTwd, makeTwdAt, readStartTwd, startWindHeadings, steadyIndices, straddles, windPoints } from './wind';
+import { classifyLeg, closeHauledTackAngle, estimateTwd, makeTwdAt, readStartTwd, startWindHeadings, STEADY_LEAD_MS, STEADY_TAIL_MS, steadyIndices, straddles, windPoints } from './wind';
 
 const centroid = (ps: Vec[]): Vec => scale(ps.reduce((a, b) => add(a, b), [0, 0] as Vec), 1 / ps.length);
 
@@ -503,6 +503,8 @@ export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAna
   const finishOrder = finishers.map((b) => b.id);
   const results: BoatResult[] = [];
   const drawings: BoatDrawing[] = [];
+  /** Each leg's whole-leg time, SOG and VMG, for dropImpossibleLegs. */
+  const wholeSplit = new Map<LegResult, { timeS: number; sogKn: number; vmgKn: number }>();
   /**
    * One boat's figures and drawing. Unranked (a boat set aside): start figures only, no legs or finish place.
    * `tt` times the legs (checked: unknown roundings null), `drawTt` splits the drawn track, `gapS` marks approximate roundings.
@@ -621,23 +623,36 @@ export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAna
       }
       const T = (e - a) / 1000;
       const twdl = twdAt((a + e) / 2);
-      const disp: Vec = [interp(tr.t, tr.x, e) - interp(tr.t, tr.x, a), interp(tr.t, tr.y, e) - interp(tr.t, tr.y, a)];
-      const vmg = (Math.abs(dot(disp, bearingVec(twdl))) / T) * MS_TO_KN;
-      const [i0, i1] = rangeIdx(tr.t, a, e);
-      let idx = T > 40 ? steadyIndices(tr, a, e) : [];
-      if (!idx.length) idx = Array.from({ length: i1 - i0 }, (_, k) => i0 + k);
-      const twa = median(idx.map((k) => Math.abs(wrap180(twdl - tr.heading[k]))));
+      const along = bearingVec(twdl);
+      const dispAt = (p: number, q: number): Vec => [interp(tr.t, tr.x, q) - interp(tr.t, tr.x, p), interp(tr.t, tr.y, q) - interp(tr.t, tr.y, p)];
+      const disp = dispAt(a, e);
       const dist = pathDistance(tr.t, tr.x, tr.y, a, e);
+      // SOG, VMG, TWA, heel and trim leave out the traffic at either mark (legs.ts legTrimWindow): SOG is the path
+      // sailed over [s, f] ÷ its time, VMG that stretch's displacement along the leg's wind (the same twdl) ÷ its time.
+      const [s, f] = legTrimWindow(a, e);
+      const Ts = (f - s) / 1000;
+      const trimmed = s > a;
+      const sog = (trimmed ? pathDistance(tr.t, tr.x, tr.y, s, f).distM : dist.distM) / M_PER_NM / (Ts / 3600);
+      const vmg = (Math.abs(dot(trimmed ? dispAt(s, f) : disp, along)) / Ts) * MS_TO_KN;
+      // TWA: the steady sailing (steadyIndices) inside [s, f]; a short leg keeps steadyIndices' own lead and tail.
+      let idx = trimmed ? steadyIndices(tr, s - STEADY_LEAD_MS, f + STEADY_TAIL_MS) : T > 40 ? steadyIndices(tr, a, e) : [];
+      if (!idx.length) {
+        const [i0, i1] = rangeIdx(tr.t, s, f);
+        idx = Array.from({ length: i1 - i0 }, (_, k) => i0 + k);
+      }
+      const twa = median(idx.map((k) => Math.abs(wrap180(twdl - tr.heading[k]))));
       const bGaps = [gapS[li], gapS[li + 1]].filter((g): g is number => g != null);
       const mv = moves[li];
       const cov = coverage(measuredT, a, e);
-      const hs = heel ? heelStats(heel, a, e) : null;
-      // SOG is Dist (the interpolated path) ÷ time, in knots.
-      legResults.push({
+      const hs = heel ? heelStats(heel, s, f) : null;
+      // Heel coverage, like coverage, is the whole leg's.
+      const hCov = heel ? (trimmed ? heelStats(heel, a, e).coverage : hs!.coverage) : null;
+      const leg: LegResult = {
         startMs: a,
         endMs: e,
         timeS: T,
-        sogKn: dist.distM / M_PER_NM / (T / 3600),
+        avgS: Ts,
+        sogKn: sog,
         vmgKn: vmg,
         twaDeg: twa,
         rankAtEnd: null,
@@ -652,8 +667,11 @@ export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAna
         heelDeg: hs?.heelDeg ?? null,
         heelS: hs?.heelS ?? 0,
         trimDeg: hs?.trimDeg ?? null,
-        heelCoverage: hs ? hs.coverage : null,
-      });
+        heelCoverage: hCov,
+      };
+      // The impossible-split check (dropImpossibleLegs) judges the whole leg, mark to mark.
+      wholeSplit.set(leg, { timeS: T, sogKn: dist.distM / M_PER_NM / (T / 3600), vmgKn: (Math.abs(dot(disp, along)) / T) * MS_TO_KN });
+      legResults.push(leg);
     }
 
     let raceTimeS: number | null = null;
@@ -792,7 +810,9 @@ export function analyzeRace(input: RaceData, opts: AnalyzeOptions = {}): RaceAna
     drawings.push(m.drawing);
   }
   // Impossible splits (legs.ts legSplitOk: a glitch-timed rounding, a second device on the sail) are unknown everywhere.
-  if (dropImpossibleLegs(results.map((r) => r.legs))) {
+  const splits = results.map((r) => r.legs.map((l) => (l ? wholeSplit.get(l)! : null)));
+  if (dropImpossibleLegs(splits)) {
+    results.forEach((r, i) => r.legs.forEach((_, k) => splits[i][k] == null && (r.legs[k] = null)));
     for (const r of results) {
       r.upwind = kindSummary(r.legs, legs, 'upwind');
       r.downwind = kindSummary(r.legs, legs, 'downwind');

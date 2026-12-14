@@ -86,8 +86,14 @@ describe('Benelux Act III race 8 vs prototype CSV', () => {
         const leg = b.legs[i]!;
         expect(leg, `leg ${i + 1}`).not.toBeNull();
         expect(Math.abs(leg.timeS - +r[`L${i + 1}_time_s`]), `L${i + 1} time`).toBeLessThan(10);
-        expect(Math.abs(leg.sogKn - +r[`L${i + 1}_sog_kn`]), `L${i + 1} sog`).toBeLessThan(0.3);
-        expect(Math.abs(leg.vmgKn - +r[`L${i + 1}_vmg_kn`]), `L${i + 1} vmg`).toBeLessThan(0.3);
+        // The prototype's SOG and VMG span the whole leg; ours leave out the first and last 30 s (legs.ts
+        // legTrimWindow), the slow traffic at the marks: never slower than the whole leg beyond the same 0.3 kn,
+        // up to ~1 kn quicker on the runs (the rounding and the set after it).
+        for (const k of ['sog', 'vmg'] as const) {
+          const ours = k === 'sog' ? leg.sogKn : leg.vmgKn;
+          expect(ours - +r[`L${i + 1}_${k}_kn`], `L${i + 1} ${k}`).toBeGreaterThan(-0.3);
+          expect(ours - +r[`L${i + 1}_${k}_kn`], `L${i + 1} ${k}`).toBeLessThan(1.5);
+        }
         expect(Math.abs(leg.twaDeg - +r[`L${i + 1}_twa`]), `L${i + 1} twa`).toBeLessThan(6);
         // Distance in metres against the prototype's SOG × time (kn → m), to the same 0.3 kn.
         const T = +r[`L${i + 1}_time_s`];

@@ -258,6 +258,7 @@ export function legsTableKey(a?: RaceAnalysis, o: TableOptions = {}): KeyLine {
     chips,
     bullets: [
       "TWA / VMG: estimates vs the wind from the fleet's tacks; TWA = steady median.",
+      "Speeds, TWA and heel skip each leg's first and last 30 seconds: mark traffic.",
       places ? 'Dist: meters sailed; Prog: straight line ÷ Dist. Time: leg, place at mark.' : 'Dist: meters sailed; Prog: straight line ÷ Dist. Time: leg time.',
       places ? 'Upwind / Downwind: beats or runs summed; partial = not every leg timed, no place.' : 'Upwind / Downwind: beats or runs summed; partial = not every leg timed.',
       'Tacks on beats, gybes on runs (both on reaches); a side held 10 s.',

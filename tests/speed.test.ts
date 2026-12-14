@@ -34,6 +34,7 @@ const leg = (timeS: number, distGapS: number | null = null): LegResult => ({
   startMs: 0,
   endMs: timeS * 1000,
   timeS,
+  avgS: timeS,
   sogKn: 6,
   vmgKn: 5,
   twaDeg: 40,
