@@ -79,6 +79,8 @@ describe('the ⓘ disclosure', () => {
 
 describe('key lines stay short', () => {
   const words = (s: string): number => s.split(/\s+/).filter(Boolean).length;
+  /** The legs table's trim line, worded as Vann asked: one word over. */
+  const LONG = new Set(['Averages skip the first and last 30 seconds of each leg to leave out mark traffic.']);
   const keys: [string, KeyLine, number][] = [
     ['start chart', startKey(j70, { scale: startScale(j70), colour: 'speed' }), 6],
     ['map, leg', mapKey(j70, { colour: 'leg' }), 6],
@@ -93,7 +95,7 @@ describe('key lines stay short', () => {
   for (const [name, k, max] of keys) {
     it(`${name}: at most ${max} bullets of about 12 words`, () => {
       expect(k.bullets.length).toBeLessThanOrEqual(max);
-      for (const b of k.bullets) expect(words(b), b).toBeLessThanOrEqual(15);
+      for (const b of k.bullets) expect(words(b), b).toBeLessThanOrEqual(LONG.has(b) ? 16 : 15);
       expect(k.chips.length).toBeLessThanOrEqual(7);
       for (const c of k.chips) expect(words(c.text), c.text).toBeLessThanOrEqual(6);
     });
