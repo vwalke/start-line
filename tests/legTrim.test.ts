@@ -59,7 +59,7 @@ describe('a boat slow only near the marks', () => {
   });
 
   it('the legs table says so', () => {
-    expect(legsTableKey(slow).bullets).toContain('Averages skip the first and last 30 seconds of each leg to leave out mark traffic.');
+    expect(legsTableKey(slow).bullets).toContain("Averages skip each leg's first and last 30 seconds to leave out mark traffic.");
   });
 });
 
