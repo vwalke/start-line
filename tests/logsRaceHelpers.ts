@@ -35,6 +35,8 @@ export interface SynthOptions {
   sail?: string;
   /** Seed for the heading jitter. */
   seed?: number;
+  /** Slow at the marks: `kn` for the first `s` seconds of each leg and its last `m` meters up (or down) the wind. */
+  markSlow?: { kn: number; s: number; m: number };
 }
 
 const rad = (d: number): number => (d * Math.PI) / 180;
@@ -113,6 +115,10 @@ export function synthLog(o: SynthOptions = {}): PayloadTrack {
     let tack = 0;
     let onBoard = 0;
     let h = stbd;
+    const slow = o.markSlow;
+    let legFrom = ms;
+    /** The leg's speed `kn`, or markSlow's at either end of it (`toGoM` from its mark). */
+    const pace = (kn: number, toGoM: number): number => (slow && (ms - legFrom < slow.s * 1000 || toGoM < slow.m) ? slow.kn : kn);
     while (upOf() < beatM) {
       const want = tack % 2 === 0 ? stbd : port;
       if (onBoard >= boardS) {
@@ -122,7 +128,7 @@ export function synthLog(o: SynthOptions = {}): PayloadTrack {
       const d = ((want - h + 540) % 360) - 180;
       const turning = Math.abs(d) > 1;
       h = (h + Math.sign(d) * Math.min(Math.abs(d), (tackAngle / 4) * dt) + 360) % 360;
-      push(h, turning ? 4 : 6, turning ? 0 : tack % 2 === 0 ? -20 : 20);
+      push(h, pace(turning ? 4 : 6, beatM - upOf()), turning ? 0 : tack % 2 === 0 ? -20 : 20);
       onBoard += dt;
     }
     // Run: gybe between broad reaches 30° either side of dead downwind.
@@ -130,6 +136,7 @@ export function synthLog(o: SynthOptions = {}): PayloadTrack {
     let gybe = 0;
     onBoard = 0;
     h = (down + 30) % 360;
+    legFrom = ms;
     while (upOf() > 0) {
       const want = gybe % 2 === 0 ? (down + 30) % 360 : (down - 30 + 360) % 360;
       if (onBoard >= boardS) {
@@ -138,7 +145,7 @@ export function synthLog(o: SynthOptions = {}): PayloadTrack {
       }
       const d = ((want - h + 540) % 360) - 180;
       h = (h + Math.sign(d) * Math.min(Math.abs(d), 15 * dt) + 360) % 360;
-      push(h, 8, gybe % 2 === 0 ? -8 : 8);
+      push(h, pace(8, upOf()), gybe % 2 === 0 ? -8 : 8);
       onBoard += dt;
     }
   }

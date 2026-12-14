@@ -28,11 +28,16 @@ export interface LegResult {
   startMs: number;
   endMs: number;
   timeS: number;
-  /** Path length / time. */
+  /**
+   * Time SOG, VMG, TWA, heel and trim cover, s: the leg less its first LEG_TRIM_LEAD_MS and last LEG_TRIM_TAIL_MS
+   * (the traffic at the marks), or the whole leg when that leaves under LEG_TRIM_MIN_MS (analysis/legs.ts legTrimWindow).
+   */
+  avgS: number;
+  /** Path length / time, over avgS. */
   sogKn: number;
-  /** Displacement along the (estimated) wind axis / time. */
+  /** Displacement along the (estimated) wind axis / time, over avgS. */
   vmgKn: number;
-  /** Median |TWA| while sailing steadily, vs estimated wind. */
+  /** Median |TWA| while sailing steadily, vs estimated wind, over avgS. */
   twaDeg: number;
   /** Rank at the end of this leg among boats that completed it. */
   rankAtEnd: number | null;
@@ -56,21 +61,21 @@ export interface LegResult {
   coverage: number;
   /** Longest interval between fixes on the leg, s. */
   maxGapS: number;
-  /** Time-weighted mean leeward heel (analysis/heel.ts), ° (+ = to leeward), manoeuvres left out; null with no usable heel. */
+  /** Time-weighted mean leeward heel (analysis/heel.ts) over avgS, ° (+ = to leeward), manoeuvres left out; null with no usable heel. */
   heelDeg: number | null;
   /** Time the heel mean rests on, s. */
   heelS: number;
-  /** Time-weighted mean trim (feed `pitch`), °; null with none. */
+  /** Time-weighted mean trim (feed `pitch`) over avgS, °; null with none. */
   trimDeg: number | null;
-  /** Share of the leg with heel readings, 0–1; null when the track has no heel at all. */
+  /** Share of the whole leg with heel readings, 0–1; null when the track has no heel at all. */
   heelCoverage: number | null;
 }
 
 /**
  * One boat's legs of one kind (upwind or downwind; reaches are in neither)
- * added up: sums of time, distance and manoeuvres; SOG = distance ÷ time;
- * VMG, |TWA|, coverage and trim time-weighted over the legs; heel over every
- * fix it rests on (each leg weighted by its heel time).
+ * added up: sums of time, distance and manoeuvres; SOG, VMG, |TWA| and trim
+ * weighted by the time each leg's figures cover (LegResult.avgS), coverage by
+ * leg time; heel over every fix it rests on (each leg weighted by its heel time).
  */
 export interface KindSummary {
   /** Legs of this kind the boat completed, of `of` in the race. */

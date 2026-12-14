@@ -1,12 +1,24 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { analyzeRace } from '../src/analysis/analyze';
 import { M_PER_NM } from '../src/analysis/distance';
 import { lineBias } from '../src/analysis/line';
 import { fixtureRace, loadExpected } from './helpers';
 
+// The prototype's leg SOG and VMG span the whole leg; ours leave out 30 s at each end (legs.ts legTrimWindow).
+// With `whole.on`, legTrimWindow returns the whole leg, so the same code gives the prototype's figures.
+const whole = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/analysis/legs', async (orig) => {
+  const m = await orig<typeof import('../src/analysis/legs')>();
+  return { ...m, legTrimWindow: (a: number, e: number): [number, number] => (whole.on ? [a, e] : m.legTrimWindow(a, e)) };
+});
+
 // Reproduces the Python prototype's benelux_act3_race8_metrics.csv from the
 // trimmed fixture (competitors ~1 Hz away from the gun, so small drift is expected).
 const analysis = analyzeRace(fixtureRace());
+whole.on = true;
+const wholeLegs = analyzeRace(fixtureRace());
+whole.on = false;
+const wholeBySail = new Map(wholeLegs.boats.map((b) => [b.sail, b]));
 const expected = loadExpected();
 const bySail = new Map(analysis.boats.map((b) => [b.sail, b]));
 
@@ -86,8 +98,15 @@ describe('Benelux Act III race 8 vs prototype CSV', () => {
         const leg = b.legs[i]!;
         expect(leg, `leg ${i + 1}`).not.toBeNull();
         expect(Math.abs(leg.timeS - +r[`L${i + 1}_time_s`]), `L${i + 1} time`).toBeLessThan(10);
-        expect(Math.abs(leg.sogKn - +r[`L${i + 1}_sog_kn`]), `L${i + 1} sog`).toBeLessThan(0.3);
-        expect(Math.abs(leg.vmgKn - +r[`L${i + 1}_vmg_kn`]), `L${i + 1} vmg`).toBeLessThan(0.3);
+        // SOG and VMG over the whole leg (`wholeLegs`), as the prototype's. Time and Dist don't depend on the trim,
+        // and the whole leg's SOG is Dist ÷ leg time.
+        const w = wholeBySail.get(r.sail)!.legs[i]!;
+        expect([w.startMs, w.endMs, w.timeS, w.distM, w.avgS]).toEqual([leg.startMs, leg.endMs, leg.timeS, leg.distM, leg.timeS]);
+        expect(w.sogKn).toBeCloseTo(leg.distM / M_PER_NM / (leg.timeS / 3600), 9);
+        expect(Math.abs(w.sogKn - +r[`L${i + 1}_sog_kn`]), `L${i + 1} sog`).toBeLessThan(0.3);
+        expect(Math.abs(w.vmgKn - +r[`L${i + 1}_vmg_kn`]), `L${i + 1} vmg`).toBeLessThan(0.3);
+        // Ours cover the leg less its first and last 30 s.
+        expect(leg.avgS).toBeCloseTo(leg.timeS - 60, 9);
         expect(Math.abs(leg.twaDeg - +r[`L${i + 1}_twa`]), `L${i + 1} twa`).toBeLessThan(6);
         // Distance in metres against the prototype's SOG × time (kn → m), to the same 0.3 kn.
         const T = +r[`L${i + 1}_time_s`];

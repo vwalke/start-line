@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { analyzeRace } from '../src/analysis/analyze';
 import { M_PER_NM, pathDistance } from '../src/analysis/distance';
 import { SPAN_MS } from '../src/analysis/validity';
@@ -11,6 +11,13 @@ function line(ts: number[], v = 5) {
   return { t: Float64Array.from(ts), x: Float64Array.from(ts.map((t) => (v * t) / 1000)), y: new Float64Array(ts.length) };
 }
 const every = (from: number, to: number, step: number): number[] => Array.from({ length: (to - from) / step + 1 }, (_, i) => from + i * step);
+
+// With `whole.on`, legs.ts legTrimWindow returns the whole leg: a leg's SOG then spans it mark to mark.
+const whole = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/analysis/legs', async (orig) => {
+  const m = await orig<typeof import('../src/analysis/legs')>();
+  return { ...m, legTrimWindow: (a: number, e: number): [number, number] => (whole.on ? [a, e] : m.legTrimWindow(a, e)) };
+});
 
 describe('pathDistance', () => {
   it('measures a straight line of known length in metres', () => {
@@ -64,9 +71,12 @@ describe('pathDistance', () => {
 
 describe('distance sailed on the fixtures', () => {
   const a = analyzeRace(fixtureRace());
+  whole.on = true;
+  const w = analyzeRace(fixtureRace());
+  whole.on = false;
 
   it('Benelux race 8: plausible per-boat totals that equal the sum of the legs', () => {
-    for (const b of a.boats) {
+    for (const [i, b] of a.boats.entries()) {
       const legs = b.legs.map((l) => l!);
       const sum = legs.reduce((s, l) => s + l.distM, 0);
       expect(b.distM).toBeGreaterThan(1.3 * M_PER_NM);
@@ -76,7 +86,13 @@ describe('distance sailed on the fixtures', () => {
       expect(legs.every((l) => l.distGapS == null)).toBe(true);
       // Same track, same clock: SOG is Dist ÷ time.
       expect(b.sogAvgKn!).toBeCloseTo(b.distM! / M_PER_NM / (b.raceTimeS! / 3600), 9);
-      expect(b.legs.every((l) => l && Math.abs(l.sogKn - l.distM / M_PER_NM / (l.timeS / 3600)) < 1e-9)).toBe(true);
+      // A leg's SOG covers it less its first and last 30 s (legs.ts legTrimWindow); its time and Dist stay mark to mark.
+      expect(b.legs.every((l) => l && Math.abs(l.avgS - (l.timeS - 60)) < 1e-9)).toBe(true);
+      // Over the whole leg, SOG is Dist ÷ leg time; the trim leaves time and Dist alone.
+      const wb = w.boats[i];
+      expect(wb.sail).toBe(b.sail);
+      expect(wb.legs.every((l, k) => l && l.timeS === b.legs[k]!.timeS && l.distM === b.legs[k]!.distM)).toBe(true);
+      expect(wb.legs.every((l) => l && l.avgS === l.timeS && Math.abs(l.sogKn - l.distM / M_PER_NM / (l.timeS / 3600)) < 1e-9)).toBe(true);
     }
   });
 
