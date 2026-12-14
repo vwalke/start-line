@@ -8,9 +8,11 @@ import { analyzeRace } from '../src/analysis/analyze';
 import { startSogSeries } from '../src/analysis/startSog';
 import { logRaceData, type LogBoatInput } from '../src/data/logs/race';
 import { startSnapshot } from '../src/ui/charts';
-import { gunCells, loadNote, startKey, startTableKey } from '../src/ui/logs/raceView';
+import { startKey } from '../src/ui/captions';
+import { gunReadoutHtml } from '../src/ui/gunReadout';
+import { loadNote } from '../src/ui/logs/views';
 import { startSogChart } from '../src/ui/startSog';
-import { sortTable, startTable, legsTable, toggleSort } from '../src/ui/table';
+import { sortTable, startTable, startTableKey, legsTable, toggleSort } from '../src/ui/table';
 import { GUN, synthLog } from './logsRaceHelpers';
 
 const RACE = { gunMs: GUN, label: '1:15 PM start', fleet: null, place: 'Annapolis, MD' };
@@ -43,12 +45,21 @@ describe('a boat past the line at the gun, on the boat-log path', () => {
     expect(titleOf(svg, 'USA 2')).toMatch(/s late/);
   });
 
-  it('the gun readout: the distance unsigned, no Late', () => {
-    const cells = gunCells(over);
-    const to = cells.find((c) => c.label === 'To line')!;
-    expect(Number(to.value.replace(' m', ''))).toBeGreaterThan(0);
-    expect(cells.some((c) => c.label === 'Late')).toBe(false);
-    expect(gunCells(a.boats.find((b) => b.sail === 'USA 2')!).some((c) => c.label === 'Late')).toBe(true);
+  it('the gun readout (the regatta view\'s, its log variant): the distance unsigned as "To line", no Late', () => {
+    const html = gunReadoutHtml(a, over.id, { log: { line: true } });
+    const to = html.match(/<dt>To line<\/dt><dd>([^<]*)<\/dd>/)!;
+    expect(Number(to[1].replace(' m', ''))).toBeGreaterThan(0);
+    expect(html).not.toMatch(/Dist\. to line|<dt>Late<\/dt>|−/);
+    expect(html).toContain('USA 3 at the gun');
+    expect(html).not.toContain('#USA 3');
+    const b2 = a.boats.find((b) => b.sail === 'USA 2')!;
+    expect(gunReadoutHtml(a, b2.id, { log: { line: true } })).toMatch(/<dt>Late<\/dt><dd>\d+\.\d s<\/dd>/);
+    // No pinged line: no distance or Late at all, the rest stays.
+    const none = gunReadoutHtml(a, b2.id, { log: { line: false } });
+    expect(none).toContain('<dt>SOG</dt>');
+    expect(none).not.toMatch(/To line|Late|Dist\./);
+    // The regatta view's own readout is unchanged.
+    expect(gunReadoutHtml(a, over.id)).toMatch(/<dt>Dist\. to line<\/dt><dd>-\d/);
   });
 
   it('the start table: To line unsigned, Late empty for it, no ▲ / ▼ and no Rank however sorted', () => {
@@ -68,7 +79,7 @@ describe('a boat past the line at the gun, on the boat-log path', () => {
   });
 
   it('the start keys say "to the line", never "behind"', () => {
-    const words = [startKey(a, lr), startTableKey(a)].flatMap((k) => [...k.chips.map((c) => c.text), ...k.bullets]).join(' ');
+    const words = [startKey(a, { scale: { chip: null, info: '' }, log: { boats: 3, spreadM: 0 } }), startTableKey(a, { places: false })].flatMap((k) => [...k.chips.map((c) => c.text), ...k.bullets]).join(' ');
     expect(words).not.toMatch(/behind/);
   });
 

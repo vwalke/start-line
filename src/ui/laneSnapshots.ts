@@ -28,7 +28,7 @@ import type { StartReplay } from '../analysis/startReplay';
 import type { RaceAnalysis } from '../analysis/types';
 import type { ClassDims } from '../data/classes';
 import { startClass } from './charts';
-import { degLabel } from './format';
+import { boatShort, degLabel } from './format';
 import { boatAt, endHoldBefore, filledRanges, lastHeadingAt, legRanges, lowerBound, rotator, rotTrack, timeRange, type LegRange } from './mapPieces';
 import { ocsStretch, type OcsStretch } from './ocsStyle';
 import { gunRel } from './scrub';
@@ -171,6 +171,8 @@ export interface LaneOptions {
   group?: readonly string[];
   /** The over-early boats' facts (the worker's); null: not in yet. */
   replays?: readonly StartReplay[] | null;
+  /** false (a boat-log start, which has no places): no place to windward in the caption. */
+  places?: boolean;
 }
 
 /** The first mark (only to tell the course side): the legs' first turn, else the first mark rounded; null with neither. */
@@ -404,7 +406,8 @@ export function laneScrub(a: RaceAnalysis, o: LaneOptions): LaneScrub {
       }
       return {
         id: b.id,
-        sail: b.sail,
+        // A feed boat's sail number; a boat log's sail number, else its name cut short (format.ts boatShort).
+        sail: boatShort(b),
         pos: g ? g.pos : null,
         hold: !!g?.hold,
         stale: !!g?.stale,
@@ -424,7 +427,7 @@ export function laneScrub(a: RaceAnalysis, o: LaneOptions): LaneScrub {
       };
     });
     const ranked = boats.filter((b) => b.windwardM != null).sort((x, y) => y.windwardM! - x.windwardM!);
-    ranked.forEach((b, i) => (b.rank = i + 1));
+    if (o.places !== false) ranked.forEach((b, i) => (b.rank = i + 1));
     const placed = boats.filter((b) => b.pos).length;
     const empty = boats.every((b) => !b.pos && !b.trail.length);
     const base = { s, t, from, title: gunRel(t, gun), boats, empty, placed };

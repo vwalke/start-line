@@ -8,7 +8,7 @@
 import type { RaceAnalysis } from '../analysis/types';
 import { gunReadout, shownDtlM } from '../analysis/startSummary';
 import { startFitBox, startSnapshot } from './charts';
-import { esc, f1 } from './format';
+import { boatLabel, esc, f1 } from './format';
 import { gunReadoutCells } from './gunReadout';
 import { rotator } from './mapPieces';
 import { easternStamp } from './races';
@@ -175,6 +175,8 @@ export interface StartPngCaption {
   division: string;
   /** "Race 6" (the race menu's name). */
   race: string;
+  /** Boat logs (no race committee call): the distance to the line unsigned, as the log's Start view shows it. */
+  unsigned?: boolean;
 }
 
 /**
@@ -185,27 +187,29 @@ export function startPngSvg(a: RaceAnalysis, id: string, colour: StartColour, ca
   const b = a.boats.find((x) => x.id === id);
   const mainW = PNG_W - 2 * PAD;
   // Every boat's hull at the gun, big enough to see across the whole line (the inset draws them as the Start view does).
-  const snap = markSelectedHull(startSnapshot(a, id, undefined, colour, { names: 'auto', widthPx: mainW, minHullPx: MAIN_HULL_PX }), id);
+  const unsigned = !!cap.unsigned;
+  const snap = markSelectedHull(startSnapshot(a, id, undefined, colour, { names: 'auto', widthPx: mainW, minHullPx: MAIN_HULL_PX, unsigned }), id);
   const mainH = Math.min(heightAt(snap, mainW), 640);
   // The selected boat ringed, on this panel only (the hulls are small across the whole line): the panel's px per unit as placed (meet).
   const { vw, vh } = viewSize(snap);
   const main = withSelectedRing(snap, id, Math.min(mainW / vw, mainH / vh));
   const iv = insetView(a, id);
-  const inset = iv ? markSelectedHull(startSnapshot(a, id, iv, colour, { names: 'auto', widthPx: INSET_W }), id) : '';
+  const inset = iv ? markSelectedHull(startSnapshot(a, id, iv, colour, { names: 'auto', widthPx: INSET_W, unsigned }), id) : '';
   const insetH = inset ? Math.min(heightAt(inset, INSET_W), 420) : 0;
   const top = PAD + CAPTION_H;
   const insetY = top + mainH + 16;
 
   const st = b?.start;
-  const dtl = st ? shownDtlM(st) : null;
-  const sail = b ? `#${b.sail}` : '';
+  const shown = st ? shownDtlM(st) : null;
+  const dtl = shown != null && unsigned ? Math.abs(shown) : shown;
+  const sail = b ? (b.labeled ? boatLabel(b, b.id) : `#${b.sail}`) : '';
   const line1 = [cap.event, cap.division, cap.race].filter(Boolean).join(' · ');
   const line2 = [`${sail} at the gun`, dtl != null && Number.isFinite(dtl) ? `${f1(dtl)} m to line` : null, easternStamp(a.meta.gunMs)]
     .filter(Boolean)
     .join(' · ');
 
   const r = b ? gunReadout(b) : null;
-  const cells = r ? gunReadoutCells(r) : [];
+  const cells = r ? gunReadoutCells(unsigned ? { ...r, dtlM: r.dtlM == null ? null : Math.abs(r.dtlM) } : r).map((c) => (unsigned && c.label === 'Dist. to line' ? { ...c, label: 'To line' } : c)) : [];
   const readX = PAD + INSET_W + 28;
   // The canvas holds the taller of the inset and the readout beside it (each cell a label and a value), padded.
   const readoutH = cells.length ? READOUT_TOP + (cells.length - 1) * READOUT_ROW + READOUT_VALUE + READOUT_DESC : 0;

@@ -5,7 +5,7 @@
 import type { Finding, RaceAnalysis, StartCompare } from '../analysis/types';
 import { boatColor, NC_COLOR } from './charts';
 import { ACT, ACT_KEY, ACT_MORE, ACT_ROW } from './act';
-import { esc } from './format';
+import { boatLabel, esc } from './format';
 import { UNOFFICIAL_PLACE, codeShort, codeWords, isTracker, noFinishYet, unofficialNoteHtml } from './resultText';
 
 /**
@@ -36,8 +36,28 @@ function notRacing(a: RaceAnalysis, highlight: string | null, open: boolean): st
     <p class="nc-note">Coach boats and spare trackers; not ranked. <button type="button" class="${ACT}" data-nc="all">Show all as competitors</button></p></details>`;
 }
 
+/** The list's variants: `places` false (boat logs, which carry no results) has no place, DNF or not-racing group. */
+export interface BoatListOptions {
+  places?: boolean;
+}
+
+/** A boat-log start's boats: each by its whole label ("Second Wind (USA 101)", a name or a sail number alone), no place. */
+function logItems(a: RaceAnalysis, highlight: string | null): string {
+  return a.boats
+    .map((b) => {
+      const label = boatLabel(b, b.id);
+      return `<li><button type="button" class="boat-item ${ACT_ROW}" data-id="${esc(b.id)}" aria-pressed="${highlight === b.id}" aria-label="${esc(label)}" title="${esc(label)}">
+        <i class="sw" style="background:${boatColor(b, a.boats.length)}"></i><b class="sail ${ACT_KEY}">${esc(label)}</b></button></li>`;
+    })
+    .join('');
+}
+
 /** Finish order; each entry toggles the shared selection. */
-export function boatList(a: RaceAnalysis, highlight: string | null, ncOpen = false): string {
+export function boatList(a: RaceAnalysis, highlight: string | null, ncOpen = false, o: BoatListOptions = {}): string {
+  if (o.places === false) {
+    return `<div class="boats-head"><h3 id="boats-title">Boats</h3><button type="button" class="boats-clear" data-clear${highlight ? '' : ' disabled'}>Clear</button></div>
+    <ul class="boat-items" aria-labelledby="boats-title">${logItems(a, highlight)}</ul>`;
+  }
   const items = a.boats
     .map((b) => {
       const name = b.name !== `#${b.sail}` ? `<span class="bname">${esc(b.name)}</span>` : '';

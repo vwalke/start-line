@@ -21,7 +21,11 @@ import { gunLive, liveTag, raceLive, unaccountedBoats } from '../data/live';
 import type { LandingEvent, RegattaDoc, RegattaResponse } from '../data/racesense/types';
 import { eventFinished, linkRequest, linksOf, mergeOrphans, officialFor, officialForLoad, orphanContexts, probeFetcher } from '../data/recovery';
 import { raceWindowsFromListed } from '../data/vkx/match';
-import type { WorkerRequest, WorkerResponse } from '../worker';
+import type { LogExtras, WorkerRequest, WorkerResponse } from '../worker';
+import { fetchLog, getDay, LogsError, type DayRace, type DayView } from '../data/logs/api';
+import type { TeleMetric } from '../analysis/logTelemetry';
+import { GONE_TEXT, SIGNED_OUT_TITLE, footHtml, loadNote, logCards, logSummaryHtml, raceCrumbsHtml } from './logs/views';
+import { teleChart, teleControls, teleCursorX, teleKey, teleLayout } from './logs/telemetry';
 import { boatList, findingsClick, findingsList } from './boats';
 import {
   BOAT_PARAM,
@@ -175,7 +179,7 @@ import { biasBullets, lineChips } from './startLine';
 import { downloadSvgAsPng, pageCss, startPngName, startPngSvg } from './startPng';
 import { PLACE_TIP_MOUSE_REACH, PLACE_TIP_TOUCH_REACH, nearestPlaceDot, placesChart, placesKey } from './places';
 import { DEFAULT_TAB, TABS, parseTab, tabForKey, tabFromHash, withTabHash, type Tab } from './tabs';
-import { startSogSeries, type StartSogSeries } from '../analysis/startSog';
+import { logCrossings, startSogSeries, type StartSogSeries } from '../analysis/startSog';
 import {
   START_SOG_WINDOW_KEY,
   parseStartSogWindow,
@@ -210,6 +214,7 @@ import {
   readPref,
   speedKey,
   writePref,
+  type TrackColour,
 } from './speed';
 import { vmgBow, vmgHoverLeg, vmgKey, vmgTipLine } from './vmg';
 import { gainKey, gainTipLine } from './gain';
@@ -258,7 +263,21 @@ const $ = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
-export function startApp(): void {
+/** A boat-log start (`/regattas/logs/<dayId>/<raceId>`, main.ts). */
+export interface LogRaceRef {
+  dayId: string;
+  raceId: string;
+}
+
+/**
+ * `log`: open that boat-log start in this race view (its boat-log mode) rather than a RaceSense race. Everything
+ * draws as for a regatta race, from the worker's analysis of the logs (worker.ts `log`, analysis/logRace.ts: no
+ * places, never over early); what a log can't have is left off the page: the event and race pickers, the race
+ * header, the Coach tab and the report, Rounding & Finish Positions, Gain/loss colors, and, without a pinged line,
+ * the start chart, Start Playback and the start table. Its telemetry chart is added to the Race tab.
+ */
+export function startApp(opts: { log?: LogRaceRef } = {}): void {
+  const logRef = opts.log ?? null;
   const els = {
     search: $<HTMLInputElement>('event-search'),
     count: $('event-count'),
@@ -293,6 +312,16 @@ export function startApp(): void {
     colour: $('map-colour'),
     speedKey: $('map-speed-key'),
     mapCap: $('map-cap'),
+    startCard: $('start-card'),
+    lanesCard: $('lane-snapshots'),
+    startSogCard: $('start-sog-card'),
+    startTableCard: $('start-table-card'),
+    legsCard: $('legs-table-card'),
+    placesCard: $('places-card'),
+    teleCard: $('tele-card'),
+    teleTools: $('tele-tools'),
+    teleChart: $('tele-chart'),
+    teleCap: $('tele-cap'),
     startSog: $('start-sog-chart'),
     startSogTip: $('start-sog-tip'),
     startSogWindow: $('start-sog-window'),
@@ -350,14 +379,16 @@ export function startApp(): void {
   };
 
   /** The URL's race, else the last one viewed (recall.lastView), else the latest. */
-  const saved = readLastView();
+  // A boat-log start is never the race reopened (nor written as it: save).
+  const saved = logRef ? null : readLastView();
   const plan = resolveStart(location.search, saved);
-  const tabs = TABS;
+  /** A boat-log start has no Coach: it ranks the fleet by course progress and places, which a log doesn't have. */
+  const tabs = logRef ? TABS.filter((t) => t !== 'coach') : TABS;
   /** Start | Race | Coach: the URL hash, else the saved tab when restoring the saved view, else Start. */
   let tab: Tab = startTab(location.hash, plan, saved, tabs);
   const params = plan.params;
   /** The URL's history entries (nav.ts): a user's move to another event, race, tab, the report or a map focus (a leg's view, a card's window) pushes one. */
-  const nav = createNav({ history, href: () => location.href, keyParams: FOCUS_KEYS });
+  const nav = createNav({ history, href: () => location.href, keyParams: FOCUS_KEYS, ...(logRef ? { path: location.pathname } : {}) });
   const worker = new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' });
   /** Paywall (only when /api/auth/me says it is on): a lock card instead of the digest for a race the viewer can't open. */
   /** The signed-in user's race emails (notify.ts): the toggles and the account sheet's list. */
@@ -427,7 +458,10 @@ export function startApp(): void {
     // A live race's refresh runs in the background: no status line.
     if (msg.type === 'progress') {
       if (msg.id !== quietReq) setStatus(msg.message);
-    } else if (msg.type === 'done') p?.resolve(msg.analysis);
+    } else if (msg.type === 'done') {
+      if (msg.log) logExtras = { a: msg.analysis, ...msg.log };
+      p?.resolve(msg.analysis);
+    }
     else if (msg.type === 'error') p?.reject(fromWire(msg));
     if (msg.type !== 'progress') pending.delete(msg.id);
   };
@@ -478,12 +512,31 @@ export function startApp(): void {
   // Open by default but worked out only while the Start tab is on screen (remeasure draws it on show).
   const lanes = mountLaneSnapshots(
     $<HTMLDetailsElement>('lane-snapshots'),
-    () => ({ a: analysis, me: highlight, group: coachGroup }),
+    () => ({ a: analysis, me: highlight, group: coachGroup, ...(logRef ? { places: false } : {}) }),
     startReplaysOf,
-    () => tab === 'start' && !reportOn,
+    () => tab === 'start' && !reportOn && (!logRef || (!!analysis && hasLine(analysis))),
   );
 
   let analysis: RaceAnalysis | null = null;
+  // ---- A boat-log start (logRef): its day and start, and the worker's extras for its analysis.
+  let logDay: { view: DayView; race: DayRace } | null = null;
+  let logExtras: (LogExtras & { a: RaceAnalysis }) | null = null;
+  /** The log start's pinged line (null: none, or not a log start). */
+  const logLineOf = (a: RaceAnalysis): LogExtras['line'] => (logExtras?.a === a ? logExtras.line : null);
+  /** The start chart, Start Playback and the start table need a line: a log start's pinged one. */
+  const hasLine = (a: RaceAnalysis): boolean => !logRef || logLineOf(a) != null;
+  /** The tables' and the boat list's variant: a log start has no places. */
+  const tableOpts = logRef ? { places: false } : {};
+  /** The map's color modes a log start can use: never Gain/loss (places); Rank only with a timed leg. */
+  const logColours = (a: RaceAnalysis): TrackColour[] => [
+    'boat',
+    'leg',
+    // Rank ranks boats' leg times: two boats or more with a timed leg.
+    ...(a.boats.filter((b) => b.legs.some(Boolean)).length > 1 ? (['rank'] as const) : []),
+    'sog',
+    'vmg',
+  ];
+  let teleMetric: TeleMetric = 'sog';
   // ---- A race in progress (data/live.ts raceLive, ui/live.ts): refreshed about each minute while on screen (refreshLive).
   /** The live race on screen: its poller, when it was last brought up to date (load or refresh) and how many refreshes. */
   let live: { key: string; poller: LivePoller; updatedMs: number; refreshes: number } | null = null;
@@ -515,7 +568,9 @@ export function startApp(): void {
   /** The sidebar's "Not racing" group, kept open across re-renders once opened. */
   let ncOpen = false;
   /** Map colouring: a viewing preference kept across races and visits (not in the URL). */
-  let trackColour = parseTrackColour(readPref(COLOUR_KEY));
+  // A log start opens with each boat in its own color (never kept as the regattas' preference: Boat is the logs' alone).
+  let trackColour: TrackColour = logRef ? 'boat' : parseTrackColour(readPref(COLOUR_KEY));
+  if (!logRef && trackColour === 'boat') trackColour = 'leg';
   let rankBy = parseRankBy(readPref(RANK_KEY));
   let speedTop = parseSpeedTop(readPref(TOP_KEY));
   let startColour = parseStartColour(readPref(START_COLOUR_KEY));
@@ -606,7 +661,7 @@ export function startApp(): void {
 
   /** Record the race on screen and how it's viewed, so a relaunch can come back to it. */
   function save(): void {
-    if (!current || !analysis) return;
+    if (logRef || !current || !analysis) return;
     // A load that has swapped `analysis` but not yet `current` (or the reverse) must not mix them.
     if (analysis.meta.division !== current.division || analysis.meta.raceNumber !== current.raceNumber) return;
     if (analysis.meta.eventId != null && analysis.meta.eventId !== current.eventId) return;
@@ -693,6 +748,12 @@ export function startApp(): void {
   function renderSummary(): void {
     const a = analysis;
     if (!a) return;
+    if (logRef) {
+      // A log start's title and line; no race header (no feed, official results or "Add boat log").
+      if (logDay) els.summary.innerHTML = logSummaryHtml(logDay.race, logDay.view.day, a.boats.length, a.legs.length);
+      els.raceHead.hidden = true;
+      return;
+    }
     const m = a.meta;
     const listed = m.eventId == null || m.eventId === eventId ? listedOf(m.division, m.raceNumber) : undefined;
     liveMarkShown = liveMarkHtml();
@@ -737,7 +798,7 @@ export function startApp(): void {
     els.legend.classList.toggle('speed', trackColour !== 'leg');
     // The controls, keys and caption as the leg buttons: in a leg's view, its leg (mapLink.ts keyLeg).
     const k = keyed();
-    els.colour.innerHTML = colourControls(trackColour, k.rankBy, k.leg, speedTop, k.sogScale);
+    els.colour.innerHTML = colourControls(trackColour, k.rankBy, k.leg, speedTop, k.sogScale, logRef ? logColours(a) : null);
     els.speedKey.innerHTML =
       trackColour === 'rank'
         ? speedKey(a, k.leg, k.rankBy, speedTop, highlight)
@@ -750,21 +811,32 @@ export function startApp(): void {
             : trackColour === 'gain'
               ? gainKey(coachModelFor(a))
               : '';
-    els.speedKey.hidden = trackColour === 'leg';
-    renderKeyLine(els.mapCap, mapKey(a, { highlight, colour: trackColour, rankBy: k.rankBy, sogScale: k.sogScale, leg: k.leg }));
-    renderKeyLine(els.placesCap, placesKey(a));
-    els.startTable.innerHTML = startTable(a, highlight, startSort);
-    renderKeepOpen(els.startNotes, (open) => startNotesHtml(a, open));
-    els.table.innerHTML = legsTable(a, highlight, sort);
-    renderKeepOpen(els.legsNotes, (open) => legsNotesHtml(a, open));
-    els.boats.innerHTML = boatList(a, highlight, ncOpen);
+    els.speedKey.hidden = trackColour === 'leg' || trackColour === 'boat';
+    renderKeyLine(els.mapCap, mapKey(a, { highlight, colour: trackColour, rankBy: k.rankBy, sogScale: k.sogScale, leg: k.leg, log: !!logRef }));
+    if (!logRef) renderKeyLine(els.placesCap, placesKey(a));
+    els.startTable.innerHTML = startTable(a, highlight, startSort, tableOpts);
+    renderKeepOpen(els.startNotes, (open) => startNotesHtml(a, open, tableOpts));
+    els.table.innerHTML = legsTable(a, highlight, sort, tableOpts);
+    renderKeepOpen(els.legsNotes, (open) => legsNotesHtml(a, open, tableOpts));
+    els.boats.innerHTML = boatList(a, highlight, ncOpen, tableOpts);
     const found = splitFindings(a.findings);
     els.startFindings.innerHTML = findingsList(found.start, highlight);
-    const gun = gunReadoutHtml(a, highlight);
+    const gun = gunReadoutHtml(a, highlight, logRef ? { log: { line: hasLine(a) } } : {});
     els.startGun.innerHTML = gun;
     els.startGun.hidden = !gun;
-    // The picture needs a boat with a bow at the gun (its close-up).
-    els.startExport.hidden = !(highlight && a.drawings.some((d) => d.id === highlight && d.bow));
+    // The picture needs a boat with a bow at the gun (its close-up), and a line.
+    els.startExport.hidden = !(highlight && hasLine(a) && a.drawings.some((d) => d.id === highlight && d.bow));
+    if (logRef) {
+      // What a log start can't show is left off, never drawn empty: the start's cards without a pinged line, the legs
+      // table when no boat completed a leg, the places chart always.
+      const show = logCards(a, hasLine(a));
+      els.startCard.hidden = !show.start;
+      els.lanesCard.hidden = !show.playback;
+      els.startTableCard.hidden = !show.startTable;
+      els.legsCard.hidden = !show.legs;
+      els.placesCard.hidden = !show.places;
+      renderTele();
+    }
     renderAttempt();
     els.startFindingsBox.hidden = !found.start.length && !gun;
     els.findings.innerHTML = findingsList(found.race, highlight);
@@ -841,7 +913,8 @@ export function startApp(): void {
   }
 
   // ---- Report (ui/report.ts, reportView.ts): one printable page for the selected boat, on `#report` or `report=1`; built only while open.
-  let reportOn = reportFromUrl(location.search, location.hash);
+  /** Never for a log start: the report is built on places and the Coach. */
+  let reportOn = !logRef && reportFromUrl(location.search, location.hash);
   function renderReport(): void {
     document.body.classList.toggle('report-on', reportOn);
     els.report.hidden = !reportOn;
@@ -1246,9 +1319,12 @@ export function startApp(): void {
   function renderStartSog(): void {
     const a = analysis;
     if (!a) return;
-    sogSeries = startSogSeries(a, sogWindow);
+    const series = startSogSeries(a, sogWindow);
+    // A log start: a crossing dot only after the gun, and only across a pinged line (no race committee call).
+    sogSeries = logRef ? logCrossings(series, hasLine(a)) : series;
+    if (logRef) els.startSogCard.hidden = !sogSeries.boats.some((b) => b.runs.length);
     els.startSogWindow.innerHTML = startSogControls(sogWindow);
-    els.startSog.innerHTML = startSogChart(a, highlight, sogWindow, { widthPx: els.startSog.clientWidth || undefined }, sogSeries);
+    els.startSog.innerHTML = startSogChart(a, highlight, sogWindow, { widthPx: els.startSog.clientWidth || undefined, ...(logRef ? { empty: '' } : {}) }, sogSeries);
     renderKeyLine(els.startSogCap, startSogKey(sogSeries, sogWindow));
     els.startSogTip.hidden = true;
   }
@@ -1256,7 +1332,7 @@ export function startApp(): void {
   /** The bump chart, sized for its card's width (re-run on resize). */
   function renderPlaces(): void {
     const a = analysis;
-    if (!a) return;
+    if (!a || logRef) return;
     // Full screen: fitted to the overlay's height when the rows stay readable (#fs-body scrolls otherwise; 8 px of padding).
     const heightPx = full === 'places' ? Math.max(0, els.fsBody.clientHeight - 8) || undefined : undefined;
     const legHref = (leg: number): string | null => (highlight ? legMapHref(location.search, a, highlight, leg) : null);
@@ -1270,9 +1346,11 @@ export function startApp(): void {
     if (!a) return;
     const widthPx = els.start.clientWidth || undefined;
     const frame = fullFrame ?? undefined;
-    renderKeyLine(els.startCap, startKey(a, { scale: startScale(a, view, widthPx, frame), highlight, colour: startColour }));
+    const line = logLineOf(a);
+    renderKeyLine(els.startCap, startKey(a, { scale: startScale(a, view, widthPx, frame), highlight, colour: startColour, ...(line ? { log: line } : {}) }));
     // Names are placed for this zoom (zooming in spreads the boats and reveals more) and sized for this width.
-    els.start.innerHTML = startSnapshot(a, highlight, view, startColour, { names: startNames, widthPx, frame });
+    // A log start: distances to the line unsigned (no race committee call).
+    els.start.innerHTML = startSnapshot(a, highlight, view, startColour, { names: startNames, widthPx, frame, ...(logRef ? { unsigned: true } : {}) });
   }
 
   // ---- Start tab: an earlier start attempt of the race (data/attempts.ts), drawn on request apart from everything else.
@@ -1467,7 +1545,9 @@ export function startApp(): void {
   const mapOpts = (): TrackMapOptions => {
     const k = keyed();
     const coachNow = needsCoach(trackColour) && analysis ? coachModelFor(analysis) : undefined;
-    return { colour: trackColour, rankBy: k.rankBy, top: speedTop, sogScale: k.sogScale, view: mapView, replay: replayOn, vs: focusOn?.vs, coach: coachNow };
+    // A log start without a pinged line: the analysis's stand-in line is never drawn.
+    const noLine = !!logRef && !!analysis && !hasLine(analysis);
+    return { colour: trackColour, rankBy: k.rankBy, top: speedTop, sogScale: k.sogScale, view: mapView, replay: replayOn, vs: focusOn?.vs, coach: coachNow, ...(noLine ? { noLine } : {}) };
   };
 
   /** Full-rate tracks for the map (once per race, asked of the worker the first time the view is tight enough); null until then. */
@@ -1511,8 +1591,9 @@ export function startApp(): void {
   function openScrub(a: RaceAnalysis): void {
     stopPlay(false);
     const s = parseTParam(new URLSearchParams(location.search).get(T_PARAM));
-    scrubT = s == null ? null : timeOfParam(s, a.meta.gunMs, scrubWindow(a));
-    if (scrubT != null) setUrl(scrubParams(scrubT, a.meta.gunMs, scrubTrail));
+    // A log start with no `t=` opens at the gun: its few boats as hulls with their names, not the whole race's tracks.
+    scrubT = s == null ? (logRef ? clampTime(a.meta.gunMs, scrubWindow(a)) : null) : timeOfParam(s, a.meta.gunMs, scrubWindow(a));
+    if (scrubT != null && s != null) setUrl(scrubParams(scrubT, a.meta.gunMs, scrubTrail));
     // `replay=` (a deep link, or the replay open): kept for every load of the race it was written for (a reload, e.g.
     // when official results arrive, re-opens it once the race's replays are in again: askReplays); dropped by another race.
     replayOn = null;
@@ -1745,6 +1826,51 @@ export function startApp(): void {
     section.querySelector<HTMLElement>('.lane-play')?.focus({ preventScroll: true });
   });
 
+  // ---- A log start's telemetry chart (Race tab, under the map): its cursor is the map scrubber's time; a tap moves it.
+  function renderTele(): void {
+    const a = analysis;
+    const s = a && logExtras?.a === a ? logExtras.tele : null;
+    els.teleCard.hidden = !s || !s.boats.length;
+    if (!a || !s) return;
+    if (!s.imu && (teleMetric === 'heel' || teleMetric === 'trim')) teleMetric = 'sog';
+    els.teleTools.innerHTML = teleControls(teleMetric, s.imu);
+    els.teleChart.innerHTML = teleChart(a, s, teleMetric, highlight, scrubT ?? a.meta.gunMs, els.teleChart.clientWidth || undefined);
+    renderKeyLine(els.teleCap, teleKey(a, teleMetric, s, highlight));
+    moveTeleCursor();
+  }
+  /** The cursor at the scrubber's time; none while the map shows the whole race. */
+  function moveTeleCursor(): void {
+    const s = logExtras?.a === analysis ? logExtras?.tele : null;
+    const svg = els.teleChart.querySelector('svg');
+    const cur = svg?.querySelector('.tl-cursor');
+    if (!s || !svg || !cur) return;
+    cur.setAttribute('visibility', scrubT == null ? 'hidden' : 'visible');
+    if (scrubT == null) return;
+    const x = teleCursorX(s, Number(svg.getAttribute('width')), scrubT).toFixed(1);
+    cur.setAttribute('x1', x);
+    cur.setAttribute('x2', x);
+  }
+  els.teleTools.addEventListener('click', (ev) => {
+    const btn = (ev.target as Element).closest<HTMLElement>('button[data-tele]');
+    if (!btn) return;
+    teleMetric = btn.dataset.tele as TeleMetric;
+    renderTele();
+    els.teleTools.querySelector<HTMLElement>(`button[data-tele="${teleMetric}"]`)?.focus();
+  });
+  els.teleChart.addEventListener('click', (ev) => {
+    const a = analysis;
+    const s = logExtras?.a === a ? logExtras?.tele : null;
+    const svg = els.teleChart.querySelector('svg');
+    if (!a || !s || !svg) return;
+    // A boat's line selects it, as on the other charts; anywhere else moves the replay to that moment.
+    const line = (ev.target as Element).closest('path.tl-line[data-id]');
+    if (line) return toggleHighlight(line.getAttribute('data-id'));
+    const rect = svg.getBoundingClientRect();
+    const w = Number(svg.getAttribute('width')) || rect.width;
+    stopPlay(false);
+    setScrub(teleLayout(s, w).tAt(((ev.clientX - rect.left) / (rect.width || 1)) * w), true);
+  });
+
   /** What each drawn map's tracks layer holds (a new map, a new layer). */
   const scrubTracks = new WeakMap<Element, string>();
   /** Draw this moment's trails and boats into the static map's layers. */
@@ -1797,6 +1923,7 @@ export function startApp(): void {
     if (arrow) paintWindArrow(arrow, ladder ? ladder.twdDeg : a.wind.twdAtGunDeg, a.wind.twdAtGunDeg);
     dots.innerHTML = f.dots;
     scrubData = f;
+    moveTeleCursor();
   }
 
   /** The URL's `t=` / `trail=` for the scrubber now (replaceState; on a pause or the end of a drag, never per frame). */
@@ -1831,6 +1958,7 @@ export function startApp(): void {
     els.mapTime.setAttribute('aria-valuetext', label);
     els.mapTimeLbl.textContent = label;
     els.mapScrub.classList.toggle('off', scrubT == null);
+    moveTeleCursor();
     els.mapFullRace.hidden = scrubT == null;
     els.mapPlay.setAttribute('aria-pressed', String(playing));
     els.mapPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -2067,6 +2195,8 @@ export function startApp(): void {
    * ready (asked for here: the wind comes from its wind series, read from the raw fixes in the worker).
    */
   function ladderAt(a: RaceAnalysis, t: number): LadderNow | null {
+    // A log start has no ladder rungs: they name a leader and each boat's distance behind it, a ranking.
+    if (logRef) return null;
     if (!ensureCoach(a)) return null;
     const model = coach?.model;
     return model ? ladderReader(a, model)(t) : null;
@@ -2103,7 +2233,8 @@ export function startApp(): void {
     // Gain/loss: the leg's places as the map shows them, at the scrubber's time (the leg under way, so far) or over the whole race.
     const now = scrubT ?? Infinity;
     const valueLine = vm ? (q: TipPoint) => vmgTipLine(vm, q, vmgBow(a, q.id)) : gm ? (q: TipPoint) => gainTipLine(a, gm, q.id, q.leg, now) : undefined;
-    els.mapTip.innerHTML = mapTipHtml(mapTipLines(a, p, pick, { legLine, placeAt: placeReader(a), valueLine }));
+    // A log start has no places: no "Place 2 of 5".
+    els.mapTip.innerHTML = mapTipHtml(mapTipLines(a, p, pick, { legLine, placeAt: logRef ? undefined : placeReader(a), valueLine }));
     els.mapTip.hidden = false;
     // Beside the pointer, above it; flipped left near the right edge and below near the top, and kept inside the map;
     // off a replay's label (another corner of the pointer) so it never hides the replay's facts.
@@ -2170,7 +2301,10 @@ export function startApp(): void {
     const pw = els.panel[tab].clientWidth;
     if (pw && pw !== contentW) {
       contentW = pw;
-      if (tab === 'race') renderPlaces();
+      if (tab === 'race') {
+        renderPlaces();
+        if (logRef) renderTele();
+      }
       else if (tab === 'coach') renderCoach();
       else renderStartSog();
     }
@@ -2195,6 +2329,7 @@ export function startApp(): void {
       topScrolls[0].update();
     } else if (t === 'race') {
       renderPlaces();
+      if (logRef) renderTele();
       topScrolls[1].update();
     } else renderCoach();
   }
@@ -2237,6 +2372,11 @@ export function startApp(): void {
     if (t !== tab) nav.begin();
     setTab(t, { focus: true });
   });
+  if (logRef) {
+    els.tabBtn.coach.hidden = true;
+    els.panel.coach.hidden = true;
+    els.reportOpen.hidden = true;
+  }
   setTab(tab, { scroll: false, boot: true });
   // On a phone the boat strip sticks to the top; the tabs stick just under it.
   // --tabs-h keeps the expand button sticky just below both.
@@ -2341,12 +2481,16 @@ export function startApp(): void {
     const a = analysis;
     const b = a && highlight ? a.boats.find((x) => x.id === highlight) : undefined;
     if (!a || !b) return;
-    const listed = listedOf(a.meta.division, a.meta.raceNumber);
-    const race = listed ? raceName(listed) : `Race ${a.meta.raceNumber}`;
-    const { svg, width, height } = startPngSvg(a, b.id, startColour, { event: a.meta.eventName, division: a.meta.division, race }, pageCss(document));
+    const listed = logRef ? undefined : listedOf(a.meta.division, a.meta.raceNumber);
+    const race = logDay ? logDay.race.label : listed ? raceName(listed) : `Race ${a.meta.raceNumber}`;
+    // A log start: its day for the event, its distances unsigned.
+    const cap = logDay
+      ? { event: `${logDay.view.day.name} · ${logDay.view.day.dateLabel}`, division: logDay.race.fleet ?? '', race, unsigned: true }
+      : { event: a.meta.eventName, division: a.meta.division, race };
+    const { svg, width, height } = startPngSvg(a, b.id, startColour, cap, pageCss(document));
     const n = listed?.officialNumber ?? a.meta.raceNumber;
     els.startPng.disabled = true;
-    void downloadSvgAsPng(svg, width, height, startPngName(a.meta.eventName, n, b.sail))
+    void downloadSvgAsPng(svg, width, height, startPngName(logDay ? `${logDay.view.day.name} ${race}` : a.meta.eventName, n, b.sail || b.name))
       .catch((e: unknown) => setNotice(`Couldn't save the picture (${e instanceof Error ? e.message : String(e)}).`))
       .finally(() => (els.startPng.disabled = false));
   });
@@ -2423,8 +2567,8 @@ export function startApp(): void {
       if (btn && analysis) {
         const key = btn.getAttribute('data-sort')!;
         track('table_sort', { detail: which });
-        if (which === 'start') startSort = toggleSort(analysis, startSort, key);
-        else sort = toggleSort(analysis, sort, key);
+        if (which === 'start') startSort = toggleSort(analysis, startSort, key, tableOpts);
+        else sort = toggleSort(analysis, sort, key, tableOpts);
         save();
         renderKeepingFocus(wrap, focusSel(btn, 'data-sort'));
         return;
@@ -2516,7 +2660,7 @@ export function startApp(): void {
       attr = 'data-sog-scale';
     } else if (colour != null) {
       trackColour = parseTrackColour(colour);
-      writePref(COLOUR_KEY, trackColour);
+      if (!logRef) writePref(COLOUR_KEY, trackColour);
       attr = 'data-colour';
     } else if (top != null) {
       speedTop = parseSpeedTop(top);
@@ -2675,6 +2819,8 @@ export function startApp(): void {
       const a = await p;
       if (g !== showGen) return false;
       analysis = a;
+      // A color mode a log start can't use (a preference kept from a regatta): Leg, for this page only.
+      if (logRef && !logColours(a).includes(trackColour)) trackColour = 'boat';
       openScrub(a);
       const v = restore ? applyView(a, restore) : null;
       highlight = v?.boat ?? null;
@@ -3533,7 +3679,63 @@ export function startApp(): void {
     els.search.select();
   });
 
+  /**
+   * A boat-log start: its day (signed in only), each log fetched here and analysed in the worker (worker.ts `log`), then
+   * shown as any race is. The breadcrumb back to the day and the boat logs' foot stand in for the pickers and footer.
+   */
+  async function logBoot(ref: LogRaceRef): Promise<void> {
+    track('app_open', { detail: 'logs' });
+    const crumbs = document.createElement('div');
+    crumbs.className = 'log-race-crumbs';
+    els.digest.parentElement!.prepend(crumbs);
+    const foot = document.createElement('div');
+    foot.innerHTML = footHtml();
+    els.digest.parentElement!.append(foot);
+    setStatus('Loading the logs…');
+    let view: DayView;
+    try {
+      await paywall.ready;
+      view = await getDay(ref.dayId);
+    } catch (e) {
+      setStatus('');
+      if (e instanceof LogsError && e.code === 'signin') {
+        setNotice(SIGNED_OUT_TITLE, paywall.me().paywall ? { label: 'Sign in', run: () => paywall.signIn(location.pathname) } : undefined);
+      } else setNotice(e instanceof LogsError ? e.message : 'Something went wrong. Try again in a minute.');
+      return;
+    }
+    const race = view.races.find((r) => r.id === ref.raceId);
+    crumbs.innerHTML = raceCrumbsHtml(view, race ? race.label : 'Start');
+    if (!race) {
+      setStatus('');
+      setNotice(GONE_TEXT);
+      return;
+    }
+    logDay = { view, race };
+    document.title = `${race.label} · ${view.day.name} | Boat logs | Recall`;
+    const got = await Promise.all(
+      race.boats.map(async (b) => {
+        try {
+          return { id: b.fileId, sail: b.sail, name: b.name, boatClass: b.boatClass, ...(b.second ? { second: true } : {}), bytes: await fetchLog(b.url) };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const boats = got.filter((x) => x != null);
+    try {
+      if (!boats.length) throw new Error('no logs');
+      if (!(await show(run({ type: 'log', race: { gunMs: race.gunMs, label: race.label, fleet: race.fleet, place: view.day.name }, boats })))) return;
+    } catch {
+      setStatus('');
+      setNotice("Couldn't load the tracks. Try again in a minute.");
+      return;
+    }
+    const failed = got.length - boats.length + (logExtras?.failed ?? 0);
+    setNotice(loadNote(failed, got.length) ?? '');
+  }
+
   async function boot(): Promise<void> {
+    if (logRef) return logBoot(logRef);
     track('app_open');
     setNotice('');
     try {

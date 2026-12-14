@@ -251,7 +251,7 @@
             <button type="button" role="tab" id="tab-coach" aria-controls="panel-coach" aria-selected="false" tabindex="-1">Coach</button>
           </div>
           <div id="panel-start" class="panel" role="tabpanel" aria-labelledby="tab-start" tabindex="-1">
-            <section class="card has-fs">
+            <section id="start-card" class="card has-fs">
               <button type="button" class="fs-open" id="start-full" aria-label="Full screen start chart" title="Full screen" aria-haspopup="dialog" aria-controls="fs"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
               <h3>Start View - Gun</h3>
               <div class="start-tools">
@@ -333,6 +333,13 @@
                 </div>
               </div>
               <div class="capline" id="map-cap"></div>
+            </section>
+            <!-- Boat-log starts only (ui/logs/telemetry.ts): each boat's figures over the race, on the map's scrubber. -->
+            <section id="tele-card" class="card" hidden>
+              <h3 id="tele-title">Telemetry</h3>
+              <div id="tele-tools" class="segs" aria-controls="tele-chart"></div>
+              <div id="tele-chart" class="tele-chart" aria-labelledby="tele-title"></div>
+              <div class="capline" id="tele-cap"></div>
             </section>
             <section id="places-card" class="card has-fs">
               <button type="button" class="fs-open" id="places-full" aria-label="Full screen Rounding &amp; Finish Positions chart" title="Full screen" aria-haspopup="dialog" aria-controls="fs"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></button>

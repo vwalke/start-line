@@ -1,107 +1,16 @@
 /**
- * The boat-log race page's telemetry chart: one figure over the race for every boat (speed, VMG, TWA, heel or trim,
- * from its Vakaros log), with its legs shaded, the gun, its tacks and gybes, and the scrubber's moment. Pure: the
- * series and the SVG (src/ui/logs/replay.ts puts it on screen and moves the cursor).
- *
- * The figures are readout()'s (raceView.ts), sampled every SAMPLE_MS and smoothed over SMOOTH_MS, so the chart and
- * the list under the map agree. The tacks and gybes are the full view's own (manoeuvres.ts detectManoeuvres on the
- * analysis's wind), the ones its tables count.
+ * A boat-log start's telemetry chart (the Race tab of ui/app.ts in its boat-log mode): one figure over the race for
+ * every boat (speed, VMG, TWA, heel or trim; the series from analysis/logTelemetry.ts), with its legs shaded, the gun,
+ * the tacks and gybes of the boat picked, and the map scrubber's moment. Pure: app.ts puts it on screen and moves the
+ * cursor.
  */
-import { detectManoeuvres, type Manoeuvre } from '../../analysis/manoeuvres';
-import { projectTrack, raceProjection } from '../../analysis/prepare';
-import { makeTwdAt, windPoints } from '../../analysis/wind';
+import { TELE_METRICS, type TeleMetric, type TeleSeries } from '../../analysis/logTelemetry';
 import type { RaceAnalysis } from '../../analysis/types';
-import type { RaceData } from '../../data/types';
 import { boatColor } from '../charts';
 import { boatLabel, esc } from '../format';
 import type { KeyLine } from '../info';
-import { readout, type ReadoutRow } from './raceView';
 
-export type TeleMetric = 'sog' | 'vmg' | 'twa' | 'heel' | 'trim';
-
-export const TELE_METRICS: readonly { id: TeleMetric; label: string; unit: string; imu?: boolean }[] = [
-  { id: 'sog', label: 'Speed', unit: 'kn' },
-  { id: 'vmg', label: 'VMG', unit: 'kn' },
-  { id: 'twa', label: 'TWA', unit: '°' },
-  { id: 'heel', label: 'Heel', unit: '°', imu: true },
-  { id: 'trim', label: 'Trim', unit: '°', imu: true },
-];
-
-/** The chart samples each boat this often, ms… */
-export const SAMPLE_MS = 2_000;
-/** …and smooths over this many samples either side (speed, VMG, heel, trim; TWA is left sharp so tacks stay crisp). */
-const SMOOTH_HALF = 2;
-
-export interface TeleBoat {
-  id: string;
-  /** The boat's whole label ("Rhumb Line (USA 833)"). */
-  label: string;
-  /** One value per sample time; per metric. */
-  v: Record<TeleMetric, Float32Array>;
-  turns: Manoeuvre[];
-}
-
-export interface TeleSeries {
-  t0: number;
-  t1: number;
-  t: Float64Array;
-  boats: TeleBoat[];
-  /** Some boat has heel and trim. */
-  imu: boolean;
-}
-
-function smooth(v: Float32Array, half: number): Float32Array {
-  const out = new Float32Array(v.length);
-  for (let i = 0; i < v.length; i++) {
-    let s = 0;
-    let n = 0;
-    for (let k = Math.max(0, i - half); k <= Math.min(v.length - 1, i + half); k++) {
-      if (Number.isFinite(v[k])) {
-        s += v[k];
-        n++;
-      }
-    }
-    out[i] = n ? s / n : NaN;
-  }
-  return out;
-}
-
-/** Every racing boat's figures from `t0` to `t1`. */
-export function teleSeries(a: RaceAnalysis, data: Pick<RaceData, 'boats' | 'startLine'>, t0: number, t1: number): TeleSeries {
-  const n = Math.max(2, Math.floor((t1 - t0) / SAMPLE_MS) + 1);
-  const t = new Float64Array(n);
-  for (let i = 0; i < n; i++) t[i] = Math.min(t1, t0 + i * SAMPLE_MS);
-  const rows: ReadoutRow[][] = Array.from(t, (ms) => readout(a, data, ms, false));
-  const proj = raceProjection(data);
-  const twdAt = makeTwdAt(windPoints(a.wind), a.wind.twdAtGunDeg);
-  let imu = false;
-  const boats: TeleBoat[] = a.boats.map((r, bi) => {
-    const pick = (f: (x: ReadoutRow) => number | null): Float32Array => Float32Array.from(rows, (rs) => {
-      const x = rs.find((q) => q.id === r.id) ?? rs[bi];
-      const v = x ? f(x) : null;
-      return v == null ? NaN : v;
-    });
-    const heel = pick((x) => (x.heelDeg == null ? null : Math.abs(x.heelDeg)));
-    if (heel.some(Number.isFinite)) imu = true;
-    const b = data.boats.find((x) => x.id === r.id);
-    const end = r.finishMs ?? (b?.track.t.length ? b.track.t[b.track.t.length - 1] : a.meta.gunMs);
-    const tr = b ? projectTrack(b.track, proj) : null;
-    const turns = tr && end > a.meta.gunMs ? detectManoeuvres(tr, twdAt, a.meta.gunMs, end, { headingSource: r.headingSource }) : [];
-    return {
-      id: r.id,
-      label: boatLabel(r, r.id),
-      v: {
-        sog: smooth(pick((x) => x.sogKn), SMOOTH_HALF),
-        vmg: smooth(pick((x) => x.vmgKn), SMOOTH_HALF),
-        twa: pick((x) => x.twaDeg),
-        heel: smooth(heel, SMOOTH_HALF),
-        trim: smooth(pick((x) => x.trimDeg), SMOOTH_HALF),
-      },
-      turns,
-    };
-  });
-  return { t0, t1, t, boats, imu };
-}
+const labelOf = (a: RaceAnalysis, id: string): string => boatLabel(a.boats.find((b) => b.id === id), id);
 
 export interface TeleLayout {
   W: number;
@@ -147,7 +56,7 @@ function niceStep(range: number, want: number): number {
 const r1 = (v: number): string => v.toFixed(1);
 
 /** The y range for a metric's values (TWA fixed at ±180°, speeds from 0). */
-function yRange(metric: TeleMetric, boats: readonly TeleBoat[]): [number, number] {
+function yRange(metric: TeleMetric, boats: TeleSeries['boats']): [number, number] {
   if (metric === 'twa') return [-180, 180];
   let lo = Infinity;
   let hi = -Infinity;
@@ -239,7 +148,7 @@ export function teleChart(a: RaceAnalysis, s: TeleSeries, metric: TeleMetric, hi
     }
     const on = sel === b.id;
     const cls = `tl-line${sel ? (on ? ' on' : ' dim') : ''}`;
-    parts.push(`<path class="${cls}" d="${d}" stroke="${col}" stroke-width="${on ? 2.4 : 1.5}" data-id="${esc(b.id)}"><title>${esc(b.label)}</title></path>`);
+    parts.push(`<path class="${cls}" d="${d}" stroke="${col}" stroke-width="${on ? 2.4 : 1.5}" data-id="${esc(b.id)}"><title>${esc(labelOf(a, b.id))}</title></path>`);
   }
   // The picked (or only) boat's tacks and gybes along the foot.
   const turnsOf = s.boats.find((b) => b.id === sel) ?? (s.boats.length === 1 ? s.boats[0] : null);
@@ -252,7 +161,7 @@ export function teleChart(a: RaceAnalysis, s: TeleSeries, metric: TeleMetric, hi
   const cx = r1(L.x(Math.min(s.t1, Math.max(s.t0, t))));
   parts.push(`<line class="tl-cursor" x1="${cx}" x2="${cx}" y1="${L.padT - 2}" y2="${L.H - L.padB}"/>`);
   const label = TELE_METRICS.find((m) => m.id === metric)!.label;
-  const aria = `${label} of ${s.boats.length === 1 ? s.boats[0].label : `${s.boats.length} boats`} over the race, from the boat logs`;
+  const aria = `${label} of ${s.boats.length === 1 ? labelOf(a, s.boats[0].id) : `${s.boats.length} boats`} over the race, from the boat logs`;
   return `<svg viewBox="0 0 ${L.W} ${L.H}" width="${L.W}" height="${L.H}" class="chart logs-tele" role="img" aria-label="${esc(aria)}">${parts.join('')}</svg>`;
 }
 
@@ -270,11 +179,11 @@ export function teleControls(metric: TeleMetric, imu: boolean): string {
 }
 
 /** The chart's key line for a metric. */
-export function teleKey(metric: TeleMetric, s: Pick<TeleSeries, 'boats'>, highlight: string | null): KeyLine {
+export function teleKey(a: RaceAnalysis, metric: TeleMetric, s: Pick<TeleSeries, 'boats'>, highlight: string | null): KeyLine {
   const one = s.boats.length === 1 ? s.boats[0] : (s.boats.find((b) => b.id === highlight) ?? null);
   const tacks = one ? one.turns.filter((m) => m.kind === 'tack').length : 0;
   const gybes = one ? one.turns.filter((m) => m.kind === 'gybe').length : 0;
-  const chips = one ? [{ text: `${one.label}: ${tacks} ${tacks === 1 ? 'tack' : 'tacks'} · ${gybes} ${gybes === 1 ? 'gybe' : 'gybes'}` }] : [];
+  const chips = one ? [{ text: `${labelOf(a, one.id)}: ${tacks} ${tacks === 1 ? 'tack' : 'tacks'} · ${gybes} ${gybes === 1 ? 'gybe' : 'gybes'}` }] : [];
   const what: Record<TeleMetric, string> = {
     sog: 'Speed over ground from the log, a 10 s mean.',
     vmg: 'VMG: speed made good up the wind before the start and on beats, down it on runs, toward the next mark on a reach; against the estimated wind.',
@@ -287,7 +196,7 @@ export function teleKey(metric: TeleMetric, s: Pick<TeleSeries, 'boats'>, highli
     bullets: [
       what[metric],
       'Shaded bands are the legs; the line at 0:00 is the gun. Ticks along the foot mark the tacks and gybes of the boat picked.',
-      'Tap the chart to move the replay to that moment.',
+      'Tap the chart to move the map’s replay to that moment.',
     ],
   };
 }

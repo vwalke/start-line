@@ -175,7 +175,8 @@ export function speedStyle(r: SpeedRank | undefined, top: SpeedTop, sel: Selecti
 // ---- preference -------------------------------------------------------------
 
 /** 'leg': one colour per leg. 'rank': this module (elapsed-time rank). 'sog': boat speed (ui/sog.ts). 'vmg': VMG (ui/vmg.ts). 'gain': places gained or lost on each leg (ui/gain.ts). */
-export type TrackColour = 'leg' | 'rank' | 'sog' | 'vmg' | 'gain';
+/** `boat`: each boat in its own color, as the boat list (a boat-log start's few boats; never offered on a regatta). */
+export type TrackColour = 'boat' | 'leg' | 'rank' | 'sog' | 'vmg' | 'gain';
 
 /** Colorings read from the Coach's model (its wind and ladder), which may arrive after the map's first paint. */
 export const needsCoach = (c: TrackColour): boolean => c === 'vmg' || c === 'gain';
@@ -191,7 +192,7 @@ export const SOG_SCALE_KEY = 'recall.sogScale';
 
 /** The stored value; 'speed' is what rank colouring was saved as before Boat speed existed. */
 export const parseTrackColour = (raw: string | null | undefined): TrackColour =>
-  raw === 'rank' || raw === 'speed' ? 'rank' : raw === 'sog' || raw === 'vmg' || raw === 'gain' ? raw : 'leg';
+  raw === 'rank' || raw === 'speed' ? 'rank' : raw === 'sog' || raw === 'vmg' || raw === 'gain' || raw === 'boat' ? raw : 'leg';
 export const parseRankBy = (raw: string | null | undefined): RankBy => (raw === 'overall' ? 'overall' : 'leg');
 export const parseSpeedTop = (raw: string | null | undefined): SpeedTop => (raw === '3' ? 3 : raw === '10' ? 10 : 'all');
 export const parseSogScale = (raw: string | null | undefined): SogScale => (raw === 'race' ? 'race' : 'leg');
@@ -255,7 +256,8 @@ function seg(label: string, short: string, attr: string, value: string, opts: [s
 /**
  * "Colour: Leg | Rank | Boat speed | VMG | Gain/loss"; in Rank, "Rank by: Each leg | Overall"
  * for the whole race and "Highlight: Top 3 | Top 10 | All"; in Boat speed or VMG
- * for the whole race, "Scale: Per leg | Whole race".
+ * for the whole race, "Scale: Per leg | Whole race". `only` leaves out modes a race can't use (a boat-log start: no
+ * Gain/loss, which is places; no Rank without a timed leg).
  */
 export function colourControls(
   colour: TrackColour,
@@ -263,14 +265,18 @@ export function colourControls(
   leg: number | null,
   top: SpeedTop = 'all',
   sogScale: SogScale = 'leg',
+  only: readonly TrackColour[] | null = null,
 ): string {
-  const c = seg('Color tracks by', 'Color', 'data-colour', colour, [
+  const modes: [TrackColour, string][] = [
+    ['boat', 'Boat'],
     ['leg', 'Leg'],
     ['rank', 'Rank'],
     ['sog', 'Boat speed'],
     ['vmg', 'VMG'],
     ['gain', 'Gain/loss'],
-  ]);
+  ];
+  // Boat is offered only where asked for (a boat-log start).
+  const c = seg('Color tracks by', 'Color', 'data-colour', colour, modes.filter(([m]) => (only ? only.includes(m) : m !== 'boat')));
   if (colour === 'sog' || colour === 'vmg') {
     return leg == null
       ? c +

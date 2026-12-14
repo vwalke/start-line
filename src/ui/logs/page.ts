@@ -1,15 +1,15 @@
 /**
  * The boat-log pages (`/regattas/logs` and below, src/ui/logs/paths.ts): a page of their own, loaded instead of the
  * race app. Signed out, a short card with the account sheet's sign-in and nothing fetched; signed in, the days, a
- * day's starts, one start's replay, your own logs (to open or remove), or the upload flow. Moves between them push history entries; back and forward
- * re-render from the path.
+ * day's starts, your own logs (to open or remove), or the upload flow. Moves between them push history entries; back
+ * and forward re-render from the path. A start's own page is the regatta race view (ui/app.ts in its boat-log mode,
+ * main.ts): its links are plain ones, a page load.
  */
 import { createPaywall } from '../paywall';
 import { deleteFile, getDay, listDays, listMine, LogsError, type DayListItem, type MyFile } from '../../data/logs/api';
 import { parseLogsPath, logsPath, type LogsView } from './paths';
 import { crumbsHtml, dayHtml, daysHtml, errorHtml, loadingHtml, mineHtml, mineLoadingHtml, MINE_TITLE, signedOutHtml } from './views';
 import { startUpload, type UploadFlow } from './upload';
-import { startReplay, type Replay } from './replay';
 
 export function startLogs(): void {
   const root = document.getElementById('logs');
@@ -18,7 +18,7 @@ export function startLogs(): void {
   let signedIn = false;
   let canSignIn = false;
   let gen = 0;
-  let child: UploadFlow | Replay | null = null;
+  let child: UploadFlow | null = null;
   let days: { list: DayListItem[]; next: string | null; q: string } | null = null;
   /** Your logs as last shown, so a Remove takes its row out without a reload. */
   let mine: MyFile[] | null = null;
@@ -40,6 +40,11 @@ export function startLogs(): void {
     child = null;
     if (!signedIn) {
       root!.innerHTML = signedOutHtml(canSignIn);
+      return;
+    }
+    // A start is the race view's page (main.ts): load it.
+    if (view.kind === 'race') {
+      location.assign(logsPath(view));
       return;
     }
     try {
@@ -71,14 +76,8 @@ export function startLogs(): void {
       root!.innerHTML = dayLoading();
       const day = await getDay(view.dayId);
       if (my !== gen) return;
-      if (view.kind === 'day') {
-        root!.innerHTML = dayHtml(day);
-        document.title = `${day.day.name} · ${day.day.dateLabel} | Boat logs | Recall`;
-      } else {
-        child = startReplay(root!, day, view.raceId);
-        const r = day.races.find((x) => x.id === view.raceId);
-        document.title = `${r ? `${r.label} · ` : ''}${day.day.name} | Boat logs | Recall`;
-      }
+      root!.innerHTML = dayHtml(day);
+      document.title = `${day.day.name} · ${day.day.dateLabel} | Boat logs | Recall`;
     } catch (e) {
       if (my !== gen) return;
       if (e instanceof LogsError && e.code === 'signin') {

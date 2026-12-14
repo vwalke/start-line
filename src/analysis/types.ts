@@ -350,7 +350,8 @@ export interface StartCompare {
 
 /** A data caveat about the race: its full sentence (`text`) and what a short chip and bullet need. */
 export type RaceNote =
-  | { kind: 'legs-fleet'; text: string; silent: string[]; tracked: string[]; est: string[]; offset: boolean }
+  /** `log`: a boat-log start (analysis/logRace.ts), which never has a course to split at. */
+  | { kind: 'legs-fleet'; text: string; silent: string[]; tracked: string[]; est: string[]; offset: boolean; log?: true }
   | { kind: 'leg-order'; text: string }
   | { kind: 'shortened'; text: string; dropped: string[] }
   | { kind: 'wind-model'; text: string }

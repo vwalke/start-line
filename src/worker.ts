@@ -22,6 +22,10 @@ import { gunLive } from './data/live';
 import { isPaywallError } from './data/paywall';
 import { toWire, type WireError } from './data/loadErrors';
 import { attemptRegatta, attemptWindow, earlierAttempts } from './data/attempts';
+import { LOG_PRE_MS, analyzeLogRace } from './analysis/logRace';
+import { teleSeries, type TeleSeries } from './analysis/logTelemetry';
+import { decodePayload } from './data/vkx/compact';
+import type { LogBoatInput } from './data/logs/race';
 
 export interface RaceRequest {
   id: number;
@@ -41,8 +45,30 @@ export interface RaceRequest {
   refresh?: boolean;
 }
 
+/** A boat-log start's line, as the race view needs it: how many boats pinged it and how far apart their ends were; null with no pinged line. */
+export type LogLineInfo = { boats: number; spreadM: number } | null;
+
+/** What a boat-log start's page needs beside its analysis. */
+export interface LogExtras {
+  line: LogLineInfo;
+  /** Logs that couldn't be read. */
+  failed: number;
+  /** Every boat's figures over the scrubber's window (analysis/logTelemetry.ts), from the tracks only the worker holds. */
+  tele: TeleSeries;
+}
+
+/** A boat-log start (ui/app.ts in its boat-log mode): each log's payload as fetched (gzipped "RVKX", data/vkx/compact.ts). */
+export interface LogRequest {
+  id: number;
+  type: 'log';
+  race: { gunMs: number; label: string; fleet: string | null; place: string };
+  boats: (Omit<LogBoatInput, 'track'> & { bytes: ArrayBuffer })[];
+}
+
 export type WorkerRequest =
   | (RaceRequest & { type: 'live' })
+  /** A boat-log start, analysed from its logs (analysis/logRace.ts) and kept as `last`, as a race-view race is. */
+  | LogRequest
   /** Coach's Regatta view: one race analysed for one boat (by sail), down to its digest; nothing kept. */
   | (RaceRequest & { type: 'regatta-race'; sail: string })
   /** Coach (lazy, on the tab's first open): the fleet wind series and start crossings of the race last analysed, from its raw fixes. */
@@ -58,7 +84,8 @@ export type WorkerRequest =
 
 export type WorkerResponse =
   | { id: number; type: 'progress'; message: string }
-  | { id: number; type: 'done'; analysis: RaceAnalysis }
+  /** `log`: a boat-log start's extras: its line, how many of its logs couldn't be read, and its telemetry series. */
+  | { id: number; type: 'done'; analysis: RaceAnalysis; log?: LogExtras }
   /** `raw` null: that race isn't the one last analysed here; the caller works the wind out from the drawn tracks, with no start crossings. */
   | { id: number; type: 'coach-raw'; raw: CoachRaw | null }
   | { id: number; type: 'regatta-race'; digest: RaceDigest }
@@ -199,6 +226,34 @@ async function handle(req: Extract<WorkerRequest, { type: 'live' }>): Promise<Ra
   return analysis;
 }
 
+/** A boat-log start: its logs decoded (one that can't be is counted, not fatal), analysed, and kept as `last`. */
+async function handleLog(req: LogRequest): Promise<{ analysis: RaceAnalysis; log: LogExtras }> {
+  last = null;
+  held = null;
+  latest = req.id;
+  const got = await Promise.all(
+    req.boats.map(async ({ bytes, ...b }): Promise<LogBoatInput | null> => {
+      try {
+        const track = await decodePayload(new Uint8Array(bytes));
+        return track.t.length > 1 ? { ...b, track } : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const inputs = got.filter((x): x is LogBoatInput => !!x);
+  if (!inputs.length) throw new Error('No logs could be read');
+  const { analysis, data, line } = analyzeLogRace(req.race, inputs);
+  if (!analysis.boats.length) throw new Error('No boats in these logs');
+  const m = analysis.meta;
+  if (req.id === latest) last = { key: coachRaceKey(m.eventId ?? '', m.division, m.raceNumber, !!analysis.allCompetitors), analysis, data };
+  // The scrubber's window (ui/scrub.ts scrubWindow): LOG_PRE_MS before the gun to the last drawn fix.
+  const gun = m.gunMs;
+  const end = Math.max(gun + 60_000, ...analysis.drawings.map((d) => d.segments.at(-1)?.t.at(-1) ?? gun));
+  const tele = teleSeries(analysis, data, gun - LOG_PRE_MS, end);
+  return { analysis, log: { line: line ? { boats: line.boats, spreadM: line.spreadM } : null, failed: got.length - inputs.length, tele } };
+}
+
 ctx.onmessage = (ev) => {
   const req = ev.data;
   if (req.type === 'coach-raw') {
@@ -244,6 +299,10 @@ ctx.onmessage = (ev) => {
         if (!ac.signal.aborted) fail(err);
       })
       .finally(() => attemptAborts.delete(req.id));
+    return;
+  }
+  if (req.type === 'log') {
+    handleLog(req).then(({ analysis, log }) => ctx.postMessage({ id: req.id, type: 'done', analysis, log }, drawingBuffers(analysis)), fail);
     return;
   }
   if (req.type === 'regatta-race') {

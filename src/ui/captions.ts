@@ -11,9 +11,27 @@ import { biasBullets, lineChips } from './startLine';
 
 const GESTURES = 'Zoom: pinch, Ctrl/⌘ + scroll or double-tap; drag to pan when zoomed.';
 
-/** Start chart: line, favoured end, wind, scale; bullets for the rest. */
-export function startKey(a: RaceAnalysis, o: { scale: { chip: string | null; info: string }; highlight?: string | null; colour?: StartColour }): KeyLine {
+/** Where a boat-log start's line came from (data/logs/race.ts LogLine): how many boats pinged it, how far apart their ends were. */
+export interface LogLineKey {
+  boats: number;
+  spreadM: number;
+}
+
+/** Boats' pinged ends this far apart (m) are worth a caveat: someone's line is not the others' (data/logs/race.ts LINE_SPREAD_WARN_M). */
+const LOG_SPREAD_WARN_M = 15;
+
+/**
+ * Start chart: line, favoured end, wind, scale; bullets for the rest. `log` (a boat-log start): the bow numbers are
+ * unsigned meters to the line, and the line is the boats' pinged ends.
+ */
+export function startKey(
+  a: RaceAnalysis,
+  o: { scale: { chip: string | null; info: string }; highlight?: string | null; colour?: StartColour; log?: LogLineKey },
+): KeyLine {
   const chips = [...lineChips(a), ...(o.scale.chip ? [{ text: o.scale.chip }] : [])];
+  const log = o.log;
+  if (log && log.boats > 1) chips.push({ text: `line from ${log.boats} boats' pings` });
+  if (log && log.spreadM > LOG_SPREAD_WARN_M) chips.push(warnChip(`pinged ends ${Math.round(log.spreadM)} m apart`, "The boats' pings of one end differ this much; the line is the middle of them."));
   const away = a.boats.filter((b) => b.start?.awayFromLine).length;
   if (away) chips.push({ text: away === 1 ? '1 away from the line' : `${away} away from the line` });
   if (pickedExcluded(a, o.highlight ?? null)) chips.push({ text: 'not racing', swatch: 'nc' });
@@ -23,7 +41,8 @@ export function startKey(a: RaceAnalysis, o: { scale: { chip: string | null; inf
     bullets: [
       `Bows at the gun (Vakaros timing); trails: the last ${START_TRAIL_MS / 1000} s${o.colour === 'speed' ? ', shaded by speed' : ''}.`,
       o.scale.info,
-      `Bow numbers: meters behind the line (${vakaros ? 'Vakaros DTL' : 'our GPS check'}).`,
+      log ? 'Bow numbers: meters to the line, from the log.' : `Bow numbers: meters behind the line (${vakaros ? 'Vakaros DTL' : 'our GPS check'}).`,
+      ...(log ? [`The line is where ${log.boats > 1 ? "the boats' Vakaros units" : "the boat's Vakaros"} pinged the pin and boat ends, the last pings before the gun${log.boats > 1 ? ', the middle of them' : ''}.`] : []),
       ...biasBullets(a),
       'Names: Auto skips overlaps (tap a boat for it); All; Off = selected only.',
       ...(away ? ['Boats far from the line at the gun are listed as away from the line and left out of Fit.'] : []),
@@ -40,6 +59,12 @@ function noteKey(n: RaceNote): KeyLine {
   const t = n.text;
   switch (n.kind) {
     case 'legs-fleet':
+      if (n.log) {
+        return {
+          chips: [{ text: 'legs from the turns', title: t }, ...n.est.map((m) => ({ text: `${m} est.`, title: t }))],
+          bullets: ['Legs split where the boats turned at the top and bottom: a log has no course.', ...(n.est.length ? [`${cap(listOf(n.est))} placed from the tracks (est.).`] : [])],
+        };
+      }
       return {
         chips: [warnChip('legs split from turns', t), ...n.est.map((m) => ({ text: `${m} est.`, title: t }))],
         bullets: [
@@ -82,17 +107,31 @@ export function raceNotesKey(a: Pick<RaceAnalysis, 'notes'>): KeyLine {
   return { chips: [...chips.filter((c) => c.warn), ...chips.filter((c) => !c.warn)], bullets: keys.flatMap((k) => k.bullets) };
 }
 
-/** Track map: how the legs were split, estimated marks and a picked not-racing boat as swatches; bullets by colour mode. */
-export function mapKey(a: RaceAnalysis, o: { highlight?: string | null; colour: TrackColour; rankBy?: RankBy; sogScale?: SogScale; leg?: number | null }): KeyLine {
-  const split = legSplit(a);
-  const chips: Chip[] = [{ text: split.chip }];
+/** A boat-log start's leg split, in a log's words (it never has a course or mark trackers). */
+function logSplit(a: RaceAnalysis): { chip: string; info: string } {
+  return a.legSource === 'fleet'
+    ? { chip: 'legs from the turns', info: `Legs split where ${a.boats.length > 1 ? 'the boats' : 'the boat'} turned at the top and bottom; the marks are placed there (est.).` }
+    : { chip: '', info: 'One leg, from the gun to the finish: too few turns to split the race at.' };
+}
+
+/**
+ * Track map: how the legs were split, estimated marks and a picked not-racing boat as swatches; bullets by colour mode.
+ * `log` (a boat-log start): every track is a boat's own log, and the hover has no place.
+ */
+export function mapKey(
+  a: RaceAnalysis,
+  o: { highlight?: string | null; colour: TrackColour; rankBy?: RankBy; sogScale?: SogScale; leg?: number | null; log?: boolean },
+): KeyLine {
+  const split = o.log ? logSplit(a) : legSplit(a);
+  const chips: Chip[] = split.chip ? [{ text: split.chip }] : [];
   if (a.marks.some((m) => m.estimated)) chips.push({ text: 'estimated mark', swatch: 'est' });
   if (pickedExcluded(a, o.highlight ?? null)) chips.push({ text: 'not racing', swatch: 'nc' });
-  const logged = a.boats.filter((b) => b.log);
+  const logged = o.log ? [] : a.boats.filter((b) => b.log);
   for (const b of logged) chips.push({ text: `${b.sail} from boat log`, title: `${b.log!.rateHz} Hz` });
-  const bullets = ['GPS tracker tracks; the few-meter bow offset is left out.', split.info];
+  const bullets = [o.log ? "Each track is that boat's own Vakaros log; the few-meter bow offset is left out." : 'GPS tracker tracks; the few-meter bow offset is left out.', split.info];
   if (logged.length) bullets.push("A boat marked 'from boat log' is drawn from its own uploaded Vakaros log where it covers the race (shared publicly), not the public feed.");
-  if (o.colour === 'leg') bullets.push('Pick a leg above to show only that leg.');
+  if (o.colour === 'boat') bullets.push('Boat: each boat in its own color, as in the boat list. Pick a leg above to show only that leg.');
+  else if (o.colour === 'leg') bullets.push('Pick a leg above to show only that leg.');
   else if (o.colour === 'rank') {
     bullets.push(
       `Rank: elapsed-time rank${o.rankBy === 'overall' ? ' over the race' : ' on each leg'}; yellow, bold = fastest.`,
@@ -111,7 +150,7 @@ export function mapKey(a: RaceAnalysis, o: { highlight?: string | null; colour: 
       'Gain/loss: each leg one color, by the places the boat gained (green) or lost (red) on it, from its place entering the leg (its start place, or its rounding of the mark before) to its rounding at the end or its finish; gray held. Deeper shades for 2 and for 3 or more places. In a replay, the leg a boat is on shows its change so far.',
     );
   }
-  bullets.push(`Hover or tap a track for time, speed, course${o.colour === 'vmg' ? ', VMG' : o.colour === 'gain' ? ', places on the leg' : ''}, heel, place.`);
+  bullets.push(`Hover or tap a track for time, speed, course${o.colour === 'vmg' ? ', VMG' : o.colour === 'gain' ? ', places on the leg' : ''}, heel${o.log ? ', leg' : ', place'}.`);
   bullets.push('Select a boat anywhere to highlight it on every chart and table.');
   return { chips, bullets };
 }

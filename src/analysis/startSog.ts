@@ -91,6 +91,14 @@ export function sogAt(b: Pick<StartSogBoat, 'runs'>, tS: number): number | null 
 }
 
 /** The racing boats' SOG from `preSec` before the gun to `postSec` after (both ≤ what the analysis keeps). */
+/**
+ * A boat-log start's crossings (no race committee call): a dot only where a boat crossed after the gun, and none at all
+ * without a pinged line (the analysis's stand-in line is no line to cross).
+ */
+export function logCrossings(s: StartSogSeries, line: boolean): StartSogSeries {
+  return { ...s, boats: s.boats.map((b) => (b.cross && (!line || b.cross.tS < 0) ? { ...b, cross: null } : b)) };
+}
+
 export function startSogSeries(a: RaceAnalysis, preSec: number, postSec = START_SOG_POST_S): StartSogSeries {
   const pre = Math.min(preSec, START_SOG_PRE_MS / 1000);
   const post = Math.min(postSec, START_SOG_POST_MS / 1000);

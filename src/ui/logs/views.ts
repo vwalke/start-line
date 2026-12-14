@@ -1,12 +1,14 @@
 /**
- * The boat-log pages' markup (pure; src/ui/logs/page.ts, upload.ts and replay.ts put it on screen). Boats by name and
+ * The boat-log pages' markup (pure; src/ui/logs/page.ts and upload.ts put it on screen, and ui/app.ts the chrome of a
+ * start's race page: its breadcrumb, title line and foot). Boats by name and
  * sail number ("Rhumb Line (USA 833)"), never an owner or crew; an uploader only as their email domain; times US
  * Eastern. The masthead's "Regattas | Boat logs" tabs (index.html) lead back to the regattas; a page inside a day
  * starts with its breadcrumb under Boat logs. Captions are one line, and the explaining sits in a closed "How to read
  * this" (ui/info.ts).
  */
 import type { DayListItem, DayView, MyFile, Resolved, Uploaded } from '../../data/logs/api';
-import { dayLabel, easternClock, easternDay, easternZone, startLabel } from '../../data/logs/time';
+import type { RaceAnalysis } from '../../analysis/types';
+import { dayLabel, easternClock, easternClockSec, easternDay, easternZone, startLabel } from '../../data/logs/time';
 import { CLASS_LIST } from '../../data/classes';
 import { boatLabel } from '../../data/logs/boat';
 import { esc } from '../format';
@@ -49,6 +51,40 @@ export const crumbsHtml = (parts: Crumb[]): string => {
 };
 
 const LOGS_CRUMB: Crumb = { text: 'Boat logs', href: logsPath({ kind: 'days' }) };
+
+// ---- a start's race page (ui/app.ts in its boat-log mode): the regatta race view, with this chrome
+
+/** A start's breadcrumb: "Boat logs › Annapolis, MD · Sun Dec 13 › 1:05 PM start". Plain links: the lists are another page. */
+export const raceCrumbsHtml = (v: Pick<DayView, 'day'>, label: string): string =>
+  crumbsHtml([LOGS_CRUMB, { text: `${v.day.name} · ${v.day.dateLabel}`, href: logsPath({ kind: 'day', dayId: v.day.id }) }, { text: label }]).replace(/ data-logs-nav/g, '');
+
+/**
+ * The race title and its one line, in the regatta view's `#summary`: "1:05 PM start [J/70]" over "Annapolis, MD · Sun
+ * Dec 13 · gun 1:05:00 PM EST · 5 boats · 3 legs · Vakaros boat logs". The gun in Eastern time with its zone.
+ */
+export function logSummaryHtml(r: { label: string; fleet: string | null; gunMs: number }, day: Pick<DayView['day'], 'name' | 'dateLabel'>, boats: number, legs: number): string {
+  const line = [day.name, day.dateLabel, `gun ${easternClockSec(r.gunMs)} ${easternZone(r.gunMs)}`, plural(boats, 'boat'), plural(legs, 'leg')].map(esc).join(' · ');
+  return `<h2>${esc(r.label)}${r.fleet ? ` <span class="chip">${esc(r.fleet)}</span>` : ''}</h2>
+      <p>${line} · <span class="muted">Vakaros boat logs</span></p>`;
+}
+
+/** The one plain line when some logs of a start couldn't be read ("Couldn't load 1 of 4 logs."); null when all loaded. */
+export function loadNote(failed: number, total: number): string | null {
+  if (failed <= 0) return null;
+  return `Couldn't load ${failed} of ${total} ${total === 1 ? 'log' : 'logs'}.`;
+}
+
+/**
+ * Which of the race view's cards a log start shows: what it can't fill is left off, never drawn empty. The start chart,
+ * Start Playback and the start table need a pinged line (the analysis's stand-in is no line); the legs table a boat that
+ * completed a leg; Rounding & Finish Positions places, which a log never has.
+ */
+export function logCards(a: Pick<RaceAnalysis, 'boats'>, line: boolean): { start: boolean; playback: boolean; startTable: boolean; legs: boolean; places: false } {
+  return { start: line, playback: line, startTable: line, legs: a.boats.some((b) => b.legs.some(Boolean)), places: false };
+}
+
+/** A start isn't in its day any more (its logs removed). */
+export const GONE_TEXT = "That start isn't here anymore. Its logs may have been removed.";
 const UPLOAD_CRUMBS = crumbsHtml([LOGS_CRUMB, { text: 'Upload' }]);
 
 export const footHtml = (): string => `<p class="logs-foot">${esc(ATTRIBUTION)}. Times are US Eastern.</p>`;
@@ -142,8 +178,8 @@ export function dayHtml(v: DayView, removing: string | null = null): string {
         .join('');
       return `<section class="card logs-race">
   <div class="logs-race-head">
-    <h3><a href="${esc(href)}" data-logs-nav>${esc(raceLine(r))}</a>${r.fleet ? ` <span class="chip">${esc(r.fleet)}</span>` : ''}</h3>
-    <a class="act-chip logs-replay" href="${esc(href)}" data-logs-nav>Replay</a>
+    <h3><a href="${esc(href)}">${esc(raceLine(r))}</a>${r.fleet ? ` <span class="chip">${esc(r.fleet)}</span>` : ''}</h3>
+    <a class="act-chip logs-replay" href="${esc(href)}">Replay</a>
   </div>
   <ul class="logs-boats">${boats}</ul>
 </section>`;
@@ -173,7 +209,7 @@ export function mineHtml(o: { files: MyFile[]; capped?: number | null; removing?
     .map((f) => {
       const boat = boatLabel(f);
       const starts = f.starts
-        .map((r) => `<a class="act-chip logs-mine-start" href="${esc(logsPath({ kind: 'race', dayId: r.dayId, raceId: r.id }))}" data-logs-nav>${esc(r.label)}</a>`)
+        .map((r) => `<a class="act-chip logs-mine-start" href="${esc(logsPath({ kind: 'race', dayId: r.dayId, raceId: r.id }))}">${esc(r.label)}</a>`)
         .join('');
       const busy = o.removing === f.fileId;
       return `<li>
