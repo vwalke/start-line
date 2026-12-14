@@ -5,7 +5,7 @@
  */
 import { gunReadout, type GunReadout } from '../analysis/startSummary';
 import type { RaceAnalysis } from '../analysis/types';
-import { esc, f0, f1 } from './format';
+import { boatLabel, esc, f0, f1 } from './format';
 
 /** The readout's cells: label, value, and a fuller title; a figure not known is left out. */
 export function gunReadoutCells(r: GunReadout): { label: string; value: string; title: string }[] {
@@ -21,14 +21,30 @@ export function gunReadoutCells(r: GunReadout): { label: string; value: string; 
   return cells;
 }
 
+/**
+ * The readout's variants. `log` (a boat-log start, which has no race committee call): the distance unsigned as "To
+ * line", and Late only for a boat still short of the line, so nothing reads as early; `line` false (no pinged line):
+ * no distance or Late at all.
+ */
+export interface GunReadoutOptions {
+  log?: { line: boolean };
+}
+
 /** The selected boat's readout as HTML; '' with no boat selected or no start figures. */
-export function gunReadoutHtml(a: RaceAnalysis, highlight: string | null): string {
+export function gunReadoutHtml(a: RaceAnalysis, highlight: string | null, o: GunReadoutOptions = {}): string {
   const b = highlight ? a.boats.find((x) => x.id === highlight) : undefined;
   const r = b ? gunReadout(b) : null;
-  const shown = r ? gunReadoutCells(r) : [];
+  let shown = r ? gunReadoutCells(o.log ? { ...r, dtlM: r.dtlM == null || !o.log.line ? null : Math.abs(r.dtlM) } : r) : [];
+  if (o.log) {
+    shown = shown.map((c) => (c.label === 'Dist. to line' ? { ...c, label: 'To line', title: 'Bow to the line at the gun' } : c));
+    const st = b?.start;
+    if (o.log.line && st?.lateS != null && st.lateS >= 0 && st.dtlM >= 0) shown.push({ label: 'Late', value: `${f1(st.lateS)} s`, title: 'Distance to the line at the gun over the speed toward it' });
+  }
   if (!b || !shown.length) return '';
   const cells = shown
     .map((c) => `<div class="gr-cell" title="${esc(c.title)}"><dt>${esc(c.label)}</dt><dd>${esc(c.value)}</dd></div>`)
     .join('');
-  return `<p class="gr-head">#${esc(b.sail)} at the gun</p><dl class="gun-readout" aria-label="${esc(`#${b.sail} at the gun`)}">${cells}</dl>`;
+  // A feed boat by its sail number ("#USA 833"); a log boat by its whole label ("Rhumb Line (USA 833)", or a name alone).
+  const who = b.labeled ? boatLabel(b, b.id) : `#${b.sail}`;
+  return `<p class="gr-head">${esc(who)} at the gun</p><dl class="gun-readout" aria-label="${esc(`${who} at the gun`)}">${cells}</dl>`;
 }

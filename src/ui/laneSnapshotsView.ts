@@ -371,6 +371,8 @@ export interface LaneState {
   a: RaceAnalysis | null;
   me: string | null;
   group: Group;
+  /** false: a boat-log start (no places to windward). */
+  places?: boolean;
 }
 
 /** Where "Replay start → <sail>" cues the slider: 5 s before the boat's track went over (from the slider's start), but never later than 10 s before the gun. */
@@ -548,7 +550,7 @@ export function mountLaneSnapshots(
   };
   const draw = (): void => {
     if (!root.open || !shown()) return stop();
-    const { a, me, group } = state();
+    const { a, me, group, places } = state();
     if (!a) {
       stop();
       last = null;
@@ -569,7 +571,7 @@ export function mountLaneSnapshots(
     // Worked out once per race, selection and replays; otherwise the same frames are drawn again.
     const same = last != null && last.a === a && last.key === key && last.replays === replays;
     if (last?.a !== a) stop();
-    const L = same ? last!.L : laneScrub(a, { me: id, group: ids, replays });
+    const L = same ? last!.L : laneScrub(a, { me: id, group: ids, replays, ...(places === false ? { places: false } : {}) });
     // A new view (another race): its scale is measured afresh, and it opens at Fit.
     if (last?.L.view.x0 !== L.view.x0 || last.L.view.x1 !== L.view.x1 || last.L.view.y0 !== L.view.y0 || last.L.view.y1 !== L.view.y1) {
       ppu = null;

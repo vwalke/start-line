@@ -168,7 +168,7 @@ export interface AnalyzeOptions {
   noBentMarks?: boolean;
   /** The race is still being sailed (worker.ts): each boat's track is drawn to its newest fix, its open leg included. */
   inProgress?: boolean;
-  /** How long before the gun the map's scrubber opens, ms (default MAP_PRE_MS; boat logs open it earlier: ui/logs/replay.ts). */
+  /** How long before the gun the map's scrubber opens, ms (default MAP_PRE_MS; boat logs open it earlier: analysis/logRace.ts LOG_PRE_MS). */
   mapPreMs?: number;
 }
 

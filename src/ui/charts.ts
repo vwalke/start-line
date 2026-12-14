@@ -10,7 +10,7 @@ import { awayFromLineThresholdM, lineBias } from '../analysis/line';
 import { shownLateS } from '../analysis/validity';
 import { PRE_LEG, type BoatDrawing, type BoatResult, type ExcludedBoat, type RaceAnalysis } from '../analysis/types';
 import { bowAheadM, raceClass, type ClassDims } from '../data/classes';
-import { BOAT_SHAPE_PX, boatMark, headingDir, HULL_LABEL_GAP_PX, hullCenterFromBow, hullLabelBox, hullOutline, hullPathAt, hullPathD, scaleNoteText } from './boatShape';
+import { BOAT_SHAPE_PX, boatMark, headingDir, HULL_LABEL_GAP_PX, HULL_LABEL_SIDES, hullCenterFromBow, hullLabelBox, hullOutline, hullPathAt, hullPathD, scaleNoteText } from './boatShape';
 import { boatLabel, boatShort, esc, f1, f2, ordinal } from './format';
 import { placeLabels, textWidth, type LabelReq, type Rect, type StartNames } from './labels';
 import { mapPoints, mapPointsOf, type MapPoints } from './mapPoints';
@@ -416,7 +416,7 @@ export interface StartOptions {
   /** The hulls' smallest length, css px (default BOAT_SHAPE_PX): larger for a picture of the whole line to share. */
   minHullPx?: number;
   /**
-   * Boat logs (ui/logs/replay.ts): the bow's distance to the line unsigned, and late only for a boat behind it, so no
+   * Boat logs (ui/app.ts in its boat-log mode): the bow's distance to the line unsigned, and late only for a boat behind it, so no
    * boat reads as early or over without a race committee call.
    */
   unsigned?: boolean;
@@ -954,6 +954,11 @@ function trackLayer(a: RaceAnalysis, highlight: string | null, leg: number | nul
   const sw = (width: number): string => `stroke-width="${(width * k).toFixed(2)}"`;
   const speed = opts.colour === 'rank' ? speedRanking(a, leg, opts.rankBy ?? 'leg') : null;
   const paint = trackPaint(a, leg, opts, now);
+  const byBoat = opts.colour === 'boat';
+  const boatColour = (id: string): string => {
+    const r = a.boats.find((b) => b.id === id);
+    return r ? boatColor(r, a.boats.length) : PRE_COLOR;
+  };
   // A picked boat that isn't racing: grey and dashed on top, split at the fleet's
   // leg times. It never moves the fit, and Rank / Boat speed never colour it.
   const nc = pickedExcluded(a, highlight);
@@ -992,8 +997,10 @@ function trackLayer(a: RaceAnalysis, highlight: string | null, leg: number | nul
       if (segLeg === PRE_LEG) {
         const on = highlight === d.id;
         const cls = highlight ? (on ? 'trk pre on' : 'trk pre dim') : 'trk pre';
+        // Boat: the boat's own color before the gun too (thin, as the pre-start always is).
+        const col = byBoat ? boatColour(d.id) : PRE_COLOR;
         for (const run of runs) {
-          const svg = `<polyline class="${cls}" data-leg="${segLeg}" data-id="${esc(d.id)}" points="${pts(run)}" stroke="${PRE_COLOR}" ${sw(on ? 2.2 : 1.1)}></polyline>`;
+          const svg = `<polyline class="${cls}" data-leg="${segLeg}" data-id="${esc(d.id)}" points="${pts(run)}" stroke="${col}" ${sw(on ? 2.2 : 1.1)}></polyline>`;
           (on ? hi : paths).push(svg);
         }
         continue;
@@ -1002,7 +1009,7 @@ function trackLayer(a: RaceAnalysis, highlight: string | null, leg: number | nul
         const cls = highlight ? (highlight === d.id ? 'trk on' : 'trk dim') : 'trk';
         const width = highlight === d.id ? 2.6 : 1.2;
         for (const run of runs) {
-          const svg = `<polyline class="${cls}" data-leg="${segLeg}" points="${pts(run)}" stroke="${legColor(segLeg)}" ${sw(width)}></polyline>`;
+          const svg = `<polyline class="${cls}" data-leg="${segLeg}" points="${pts(run)}" stroke="${byBoat ? boatColour(d.id) : legColor(segLeg)}" ${sw(width)}></polyline>`;
           (highlight === d.id ? hi : paths).push(svg);
         }
         continue;
@@ -1305,6 +1312,12 @@ export function mapFollowInput(a: RaceAnalysis, id: string, t: number, full?: Fu
   return { t: t / 1000, pos: [now.mx, now.my], dirs, down: Number.isFinite(twd) ? [0, 1] : null };
 }
 
+const overlaps = (p: Rect, q: Rect): boolean => p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1;
+/** The first of `boxes` clear of every one of `taken`, else the first. */
+function clearOf<T extends Rect>(boxes: readonly T[], taken: readonly Rect[]): T {
+  return boxes.find((b) => !taken.some((t) => overlaps(b, t))) ?? boxes[0];
+}
+
 /** Up to this many boats, every dot is labelled with its sail number; a bigger fleet labels only the selected boat. */
 export const DOT_LABEL_MAX = SLOTS;
 
@@ -1330,6 +1343,10 @@ function dotColour(a: RaceAnalysis, b: BoatAt, leg: number | null, opts: TrackMa
     // As its track at the scrubber's time: its leg's places so far (before the gun, the held gray).
     const g = legGainAt(legPlaces(a, m), b.id, b.leg, b.t);
     return { c: gainColor(g), cd: gainColor(g, 'dark') };
+  }
+  if (opts.colour === 'boat') {
+    const r = a.boats.find((x) => x.id === b.id);
+    return { c: r ? boatColor(r, a.boats.length) : PRE_COLOR };
   }
   if (b.leg === PRE_LEG) return { c: PRE_COLOR };
   if (!speed) return { c: legColor(b.leg) };
@@ -1358,6 +1375,7 @@ function dotsSvg(a: RaceAnalysis, highlight: string | null, leg: number | null, 
   const labelAll = a.boats.length <= DOT_LABEL_MAX;
   const vs = new Set(opts.vs ?? []);
   const dims = startDims(a);
+  const marks = markBoxesAt(a, unit, k);
   const out: string[] = [];
   const vsOut: string[] = [];
   let sel = '';
@@ -1392,9 +1410,29 @@ function dotsSvg(a: RaceAnalysis, highlight: string | null, leg: number | null, 
     const vsRing = cmp ? `<circle class="dot-vs" cx="${mid[0].toFixed(1)}" cy="${mid[1].toFixed(1)}" r="${(r + 2.6 * ('shape' in shape ? px : unit)).toFixed(2)}" stroke-width="${(1.6 * k).toFixed(2)}"/>` : '';
     const sail = who ? boatShort(who) : b.id;
     const fs = (on ? 12 : 10.5) * k;
-    // Beside a hull: HULL_LABEL_GAP_PX off it abeam (clear of its track), at any zoom; beside a dot: up and right of it.
-    const lbl = 'shape' in shape ? hullLabelBox(mid, shape.shape, shape.dims, textWidth(sail, fs), 1.1 * fs, HULL_LABEL_GAP_PX * px) : null;
-    const [lx, ly] = lbl ? [lbl.x0, lbl.y0 + 0.85 * fs] : [b.mx + r + 3 * unit, b.my - r];
+    // Beside a hull: HULL_LABEL_GAP_PX off it abeam (clear of its track), at any zoom; the other side, then ahead or
+    // astern, when that would sit on a mark's label. Beside a dot: up and right of it.
+    const lbl =
+      'shape' in shape
+        ? clearOf(
+            HULL_LABEL_SIDES.map((side) => hullLabelBox(mid, shape.shape, shape.dims, textWidth(sail, fs), 1.1 * fs, HULL_LABEL_GAP_PX * px, side)),
+            marks,
+          )
+        : null;
+    // A dot's label: up and right of it, else up-left, down-right, down-left, the first clear of the marks' labels.
+    const tw = textWidth(sail, fs);
+    const dotLbl = lbl
+      ? null
+      : clearOf(
+          [
+            [b.mx + r + 3 * unit, b.my - r],
+            [b.mx - r - 3 * unit - tw, b.my - r],
+            [b.mx + r + 3 * unit, b.my + r + fs],
+            [b.mx - r - 3 * unit - tw, b.my + r + fs],
+          ].map(([x0, y0]) => ({ x0, y0: y0 - fs, x1: x0 + tw, y1: y0 + 0.3 * fs })),
+          marks,
+        );
+    const [lx, ly] = lbl ? [lbl.x0, lbl.y0 + 0.85 * fs] : [dotLbl!.x0, dotLbl!.y0 + fs];
     const labelled = on || cmp || labelAll;
     if (taken) {
       taken.add(mid[0] - r, mid[1] - r, mid[0] + r, mid[1] + r);

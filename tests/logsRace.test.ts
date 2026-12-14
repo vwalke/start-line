@@ -1,7 +1,7 @@
 /**
  * The boat-log race view on synthetic logs (tests/logsRaceHelpers.ts): the adapter to the race model
- * (data/logs/race.ts), the full view's analysis run on it, and the page's pure pieces (ui/logs/raceView.ts,
- * telemetry.ts) and table variant.
+ * (data/logs/race.ts), the full view's analysis run on it, the shared keys' and tables' log variants, and the
+ * telemetry chart (analysis/logTelemetry.ts, ui/logs/telemetry.ts).
  */
 import { describe, expect, it } from 'vitest';
 import { analyzeRace } from '../src/analysis/analyze';
@@ -12,12 +12,20 @@ import { metresBetween } from '../src/data/logs/geo';
 import { scrubWindow } from '../src/ui/scrub';
 import { legsTable, startTable } from '../src/ui/table';
 import { startSnapshot, trackMap } from '../src/ui/charts';
-import { FEW_TACKS, LOG_PRE_MS, beatTacks, legAt, legsKey, mapKey, readout, startFrame, startKey, startWindow, windChips, windTrust } from '../src/ui/logs/raceView';
-import { teleChart, teleControls, teleKey, teleSeries } from '../src/ui/logs/telemetry';
+import { LOG_PRE_MS } from '../src/analysis/logRace';
+import { legAt, readout, teleSeries } from '../src/analysis/logTelemetry';
+import type { RaceAnalysis } from '../src/analysis/types';
+import { mapKey, startKey } from '../src/ui/captions';
+import { windChip } from '../src/ui/startLine';
+import { windSource } from '../src/analysis/line';
+import { legsTableKey } from '../src/ui/table';
+import { teleChart, teleControls, teleKey } from '../src/ui/logs/telemetry';
 import { GUN, LINE_M, lineEnds, synthLog } from './logsRaceHelpers';
 
 const RACE = { gunMs: GUN, label: '1:15 PM start', fleet: null, place: 'Annapolis, MD' };
 const boat = (id: string, o: Parameters<typeof synthLog>[0] = {}): LogBoatInput => ({ id, sail: o.sail ?? 'USA 1', boatClass: 'J/70', track: synthLog(o) });
+/** Tacks on the beats, every boat together. */
+const beatTacks = (a: RaceAnalysis): number => a.boats.reduce((n, b) => n + a.legs.reduce((m, l) => m + (l.kind === 'upwind' ? (b.legs[l.index]?.tacks ?? 0) : 0), 0), 0);
 
 describe('the start line from the line pings', () => {
   it("takes each end's latest ping at the gun, never one from after it or an hour before", () => {
@@ -93,14 +101,15 @@ describe('boat labels in the race view: name and sail number, a name alone, a sa
     expect(a.boats.map((x) => x.name).sort()).toEqual([...LABELS].sort());
   });
 
-  it('the tables, readout and telemetry show each label once, never "#" or an empty boat', () => {
+  it('the tables and telemetry show each label once, never "#" or an empty boat', () => {
     const html = startTable(a, null, null, { places: false }) + legsTable(a, null, null, { places: false });
     for (const l of LABELS) expect(html).toContain(`<span class="act-key">${l}</span>`);
     expect(html).not.toMatch(/act-key">#|act-key"><\/span>|class="bname"/);
-    expect(readout(a, lr.data, GUN + 60_000, true).map((r) => r.label).sort()).toEqual([...LABELS].sort());
     const tele = teleSeries(a, lr.data, GUN - LOG_PRE_MS, scrubWindow(a).t1);
-    expect(tele.boats.map((x) => x.label).sort()).toEqual([...LABELS].sort());
-    expect(teleKey('sog', tele, 'name').chips[0].text).toMatch(/^The Flying Dutchman II: /);
+    expect(tele.boats).toHaveLength(3);
+    const svg = teleChart(a, tele, 'sog', null, GUN, 720);
+    for (const l of LABELS) expect(svg).toContain(`<title>${l}</title>`);
+    expect(teleKey(a, 'sog', tele, 'name').chips[0].text).toMatch(/^The Flying Dutchman II: /);
   });
 
   it('beside a hull on the charts: the sail number, else the name cut short; the full label in the hover', () => {
@@ -147,7 +156,7 @@ describe("the full view's analysis on one boat's log", () => {
     expect(a.legs.map((l) => l.kind)).toEqual(['upwind', 'downwind', 'upwind', 'downwind']);
     expect(a.marks.every((m) => m.estimated)).toBe(true);
     expect(r.legs.every((l) => l != null && l.vmgKn > 0)).toBe(true);
-    expect(beatTacks(a)).toBeGreaterThanOrEqual(FEW_TACKS);
+    expect(beatTacks(a)).toBeGreaterThanOrEqual(3);
     expect(r.legs[1]!.gybes).toBeGreaterThan(0);
   });
 
@@ -184,29 +193,31 @@ describe("the full view's analysis on one boat's log", () => {
     expect(startTable(a, null)).toContain('data-sort="s.fin"');
   });
 
-  it('the keys: line, favored end, wind est., and no feed or over-early words', () => {
-    const k = startKey(a, lr);
+  it('the keys: line, favored end, wind est., "to the line", and no feed or over-early words', () => {
+    const k = startKey(a, { scale: { chip: null, info: '' }, log: { boats: 1, spreadM: 0 } });
     const texts = k.chips.map((c) => c.text);
     expect(texts[0]).toBe('Line 200 m');
-    expect(texts.some((x) => /^wind \d{3}° est\.$/.test(x))).toBe(true);
-    const all = [k, legsKey(a), mapKey(a, 'start', true)].flatMap((x) => [...x.chips.map((c) => c.text), ...x.bullets]).join(' ');
-    expect(all).not.toMatch(/\bfeed\b|\bover early\b|\bOCS\b|\bUTC\b|gibe|colour|favour/i);
+    expect(texts).toContain('wind est.');
+    expect(k.bullets).toContain('Bow numbers: meters to the line, from the log.');
+    const all = [k, legsTableKey(a, { places: false }), mapKey(a, { colour: 'leg', log: true })].flatMap((x) => [...x.chips.map((c) => c.text), ...x.bullets]).join(' ');
+    expect(all).not.toMatch(/\bfeed\b|\bover early\b|\bOCS\b|\bUTC\b|gibe|colour|favour|behind the line|\bplace\b|tracker/i);
   });
 });
 
 describe('the wind caveat', () => {
-  it('too few tacks on the beats: a visible warning chip', () => {
+  // The regatta view's wind chip and its basis (startLine.ts windChip, line.ts windSource), the same on a log.
+  it('few tacks on the beats: the wind chip says "est." and how sure, from the steady upwind headings, as on a regatta', () => {
     const lr = logRaceData(RACE, [boat('f1', { boardS: 400, beatM: 600, laps: 1 })]);
     const a = analyzeRace(lr.data, { mapPreMs: LOG_PRE_MS });
-    expect(beatTacks(a)).toBeLessThan(FEW_TACKS);
-    expect(windTrust(a)).not.toBe('good');
-    expect(windChips(a).some((c) => c.warn)).toBe(true);
+    expect(beatTacks(a)).toBeLessThan(3);
+    const chip = windChip(a);
+    expect(chip.text).toBe(chip.warn ? 'wind est. low' : 'wind est.');
+    expect(chip.title).toMatch(new RegExp(`${windSource(a.wind).confidence === 'high' ? 'High' : 'Medium'} confidence\\.$`));
   });
 
   it('plenty of tacks: no caveat', () => {
     const a = analyzeRace(logRaceData(RACE, [boat('f1', { boardS: 60 })]).data, { mapPreMs: LOG_PRE_MS });
-    expect(windTrust(a)).toBe('good');
-    expect(windChips(a).some((c) => c.warn)).toBe(false);
+    expect(windChip(a).warn).toBeFalsy();
   });
 });
 
@@ -221,30 +232,18 @@ describe('several boats in one start', () => {
     expect(p1).toBeLessThan(p2);
   });
 
-  it('the readout at a moment: each boat, its leg, and the bow to the line (unsigned) near the gun', () => {
-    const rows = readout(a, lr.data, GUN - 1000, true);
+  it("the telemetry's sampler at a moment: each boat on starboard, heeled, making way up the wind before the gun", () => {
+    const rows = readout(a, lr.data, GUN - 1000);
     expect(rows).toHaveLength(2);
     for (const row of rows) {
-      expect(row.leg).toBe('Before the start');
-      expect(row.lineM).not.toBeNull();
-      expect(row.lineM!).toBeGreaterThanOrEqual(0);
-      expect(row.lineM!).toBeLessThan(25);
       expect(row.twaDeg).toBeGreaterThan(0);
       expect(row.heelDeg!).toBeLessThan(0);
       expect(row.vmgKn).toBeGreaterThan(0);
     }
-    const mid = readout(a, lr.data, GUN + 4 * 60_000, true);
-    expect(mid.every((x) => x.leg === 'Beat 1')).toBe(true);
     const r0 = a.boats[0];
+    expect(legAt(r0, GUN, GUN - 1)).toBe(-1);
+    expect(legAt(r0, GUN, GUN + 4 * 60_000)).toBe(0);
     expect(legAt(r0, GUN, r0.finishMs! + 1)).toBe(a.legs.length);
-  });
-
-  it('the start replay frames the start alone, 3:00 before to 1:00 after the gun', () => {
-    const w = startWindow(a, scrubWindow(a));
-    expect(w).toEqual({ t0: GUN - 180_000, t1: GUN + 60_000 });
-    const f = startFrame(a, w, true, 1.4);
-    expect((f.x1 - f.x0) / (f.y1 - f.y0)).toBeGreaterThanOrEqual(1.4 - 1e-9);
-    expect(f.x1 - f.x0).toBeLessThan(1500);
   });
 
   it('the telemetry chart: every boat, the legs, the tacks and gybes of the boat picked', () => {
@@ -261,6 +260,6 @@ describe('several boats in one start', () => {
     const tacks = s.boats[0].turns.filter((m) => m.kind === 'tack').length;
     const table = a.boats[0].legs.reduce((n, l) => n + (l?.tacks ?? 0), 0);
     expect(tacks).toBe(table);
-    expect(teleKey('twa', s, a.boats[0].id).chips[0].text).toMatch(/^USA 1: \d+ tacks · \d+ gybes$/);
+    expect(teleKey(a, 'twa', s, a.boats[0].id).chips[0].text).toMatch(/^USA 1: \d+ tacks · \d+ gybes$/);
   });
 });

@@ -10,9 +10,7 @@ import { boatLabel, checkBoat, knownClass, normalizeSail, replacesBoat, sameBoat
 import { areaOf, markArea } from '../src/areas';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fromGun, projection, stateAt, thinned } from '../src/data/logs/replay';
 import type { DayView } from '../src/data/logs/api';
-import type { PayloadTrack } from '../src/data/vkx/compact';
 import { trackPoints } from '../functions/_track';
 import { TRACK_PATHS } from '../functions/_trackSchema';
 
@@ -153,7 +151,8 @@ describe('Your logs', () => {
     expect(t).toContain('Annapolis, MD · Sun Dec 6 · 2 starts');
     expect(t).toContain('Uploaded Mon Dec 7, 4:12 PM EST');
     expect(html).toContain('href="/regattas/logs/AbCdEfGhIj" data-logs-nav>Off Fort Lauderdale, FL</a>');
-    expect(html).toContain('href="/regattas/logs/ZyXwVuTsRq/MnOpQrStUv" data-logs-nav>1:55 PM start</a>');
+    // A start opens the race view (main.ts): a plain link, a page load.
+    expect(html).toContain('href="/regattas/logs/ZyXwVuTsRq/MnOpQrStUv">1:55 PM start</a>');
     expect(html.match(/data-logs="remove"/g)).toHaveLength(2);
     expect(html).toContain('data-file="f000000001" data-boat="Rhumb Line (USA 833)"');
     expect(html).toContain('Upload a boat log');
@@ -381,56 +380,6 @@ describe('boat-log copy', () => {
   it('a file with no start timer says so calmly', () => {
     const t = text(noTimerHtml('a.vkx'));
     expect(t).toContain("doesn't have a start from the Vakaros timer, so Recall can't sort it into races yet");
-  });
-});
-
-describe('replay math', () => {
-  const tr = {
-    header: {} as PayloadTrack['header'],
-    t: Float64Array.from([0, 1000, 2000]),
-    lat: Float64Array.from([10, 10.001, 10.002]),
-    lon: Float64Array.from([20, 20, 20.001]),
-    sog: Float32Array.from([4, 6, 8]),
-    cog: Float32Array.from([350, 10, 90]),
-    heading: null,
-    heel: null,
-    pitch: null,
-  } satisfies PayloadTrack;
-
-  it('interpolates between fixes and holds at the ends, so every boat always shows', () => {
-    const mid = stateAt(tr, 500);
-    expect(mid.lat).toBeCloseTo(10.0005, 6);
-    expect(mid.sog).toBeCloseTo(5, 6);
-    expect(mid.hdg).toBeCloseTo(0, 6);
-    expect(stateAt(tr, -60_000)).toMatchObject({ lat: 10, sog: 4, hdg: 350 });
-    expect(stateAt(tr, 60_000)).toMatchObject({ lat: 10.002, sog: 8, hdg: 90 });
-  });
-
-  it('projects north up and fits the box', () => {
-    const p = projection([tr], { width: 400, maxHeight: 400, pad: 20 });
-    const [, ySouth] = p.xy(10, 20);
-    const [, yNorth] = p.xy(10.002, 20);
-    expect(yNorth).toBeLessThan(ySouth);
-    for (let i = 0; i < 3; i++) {
-      const [x, y] = p.xy(tr.lat[i], tr.lon[i]);
-      expect(x).toBeGreaterThanOrEqual(19.9);
-      expect(x).toBeLessThanOrEqual(380.1);
-      expect(y).toBeGreaterThanOrEqual(19.9);
-      expect(y).toBeLessThanOrEqual(p.height - 19.9);
-    }
-  });
-
-  it('thins long tracks keeping both ends', () => {
-    const idx = thinned(10_001, 1_000);
-    expect(idx[0]).toBe(0);
-    expect(idx.at(-1)).toBe(10_000);
-    expect(idx.length).toBeLessThanOrEqual(1_002);
-  });
-
-  it('says the time from the gun', () => {
-    expect(fromGun(GUN - 270_000, GUN)).toBe('4:30 before the start');
-    expect(fromGun(GUN + 3_725_000, GUN)).toBe('1:02:05 after the start');
-    expect(fromGun(GUN, GUN)).toBe('At the start');
   });
 });
 

@@ -42,6 +42,10 @@ export const viewPath = (v: PageView): string => (v === 'regattas' ? VIEW_BASE :
 
 /** `href` (absolute or a path) with its path naming its view; query and hash untouched. Returns a path. */
 export function viewHref(href: string): string {
+  return viewHrefOf(href);
+}
+
+function viewHrefOf(href: string): string {
   const u = new URL(href, 'https://x.invalid');
   u.pathname = viewPath(pageView(u.search, u.hash));
   return `${u.pathname}${u.search}${u.hash}`;
@@ -72,11 +76,22 @@ export interface Nav {
   write(href: string, opts?: { push?: boolean }): void;
 }
 
-/** `keyParams`: query parameters whose change makes another page too (the map's focus: a leg's view, a card's window). */
-export function createNav(o: { history: NavHistory; href: () => string; keyParams?: readonly string[] }): Nav {
+/** `href` (absolute or a path) on path `path`, its query and hash untouched. Returns a path. */
+export function onPath(href: string, path: string): string {
+  const u = new URL(href, 'https://x.invalid');
+  return `${path}${u.search}${u.hash}`;
+}
+
+/**
+ * `keyParams`: query parameters whose change makes another page too (the map's focus: a leg's view, a card's window).
+ * `path`: the page's own path, kept on every write (a boat-log start, `/regattas/logs/<day>/<race>`), rather than the
+ * path naming the view.
+ */
+export function createNav(o: { history: NavHistory; href: () => string; keyParams?: readonly string[]; path?: string }): Nav {
   /** The entry's URL when the pending move began (what it goes back to before the push). */
   let from: string | null = null;
   const replace = (url: string): void => o.history.replaceState(o.history.state, '', url);
+  const viewHref = (href: string): string => (o.path ? onPath(href, o.path) : viewHrefOf(href));
   return {
     begin() {
       if (from != null) return false;

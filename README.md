@@ -1532,7 +1532,7 @@ and the inline script in `index.html`):
 | `/regattas/logs` | the days, newest first ("Annapolis, MD · Sun Dec 6 · 3 starts · 5 boats"), a place search and **Upload a boat log** |
 | `/regattas/logs/upload` | the upload flow |
 | `/regattas/logs/<dayId>` | that day's starts ("1:55 PM start · 4 boats", the class if any), each boat by its label ("Rhumb Line (USA 833)", else whichever was given) and class, "uploaded by a gmail.com sailor" (or "uploaded by you", with **remove**) |
-| `/regattas/logs/<dayId>/<raceId>` | the start's race view: the full race view's analysis and charts on the boats' logs (below) |
+| `/regattas/logs/<dayId>/<raceId>` | the start's race view: the regatta race view (`src/ui/app.ts`) on the boats' logs (below); its links from the lists are plain ones, a page load |
 
 Inside a day or the upload, a breadcrumb leads back ("Boat logs ›
 Annapolis, MD › …"); the tabs lead to the regattas. Captions are one line; explanations sit behind a closed
@@ -1547,39 +1547,43 @@ with "Place names © OpenStreetMap contributors". There is no Coach and no
 ranking, and nothing anywhere says or marks that a boat was early or over (a
 log has no race committee call). Holes in a log aren't drawn or mentioned.
 
-**The race view** (`src/ui/logs/replay.ts`). The logs become the app's race
-model (`src/data/logs/race.ts` `logRaceData`), and `analyzeRace` runs on it
-as on a feed race; the page then draws with the full view's own pieces:
+**The race view** is the regatta race view itself: `/regattas/logs/<day>/<race>` loads the app
+(`src/main.ts`) with `startApp({ log })`, and `src/ui/app.ts` runs in its boat-log mode. The page fetches each
+log, the worker analyses them (`worker.ts` request `log`: `src/analysis/logRace.ts` `analyzeLogRace`, the logs
+as the app's race model by `src/data/logs/race.ts` `logRaceData`, `analyzeRace` on it as on a feed race), and
+keeps the race as it keeps a feed race, so full-rate zoom, the Coach's wind (VMG colors, ladder rungs) and
+Start Playback ask it as usual. The masthead stays on Boat logs, a breadcrumb back to the day stands in for the
+event and race pickers, and the URL keeps the start's path (tab in the hash, `boat=`, `t=`, `trail=` in the
+query: `nav.ts createNav({ path })`). Everything else is the regatta view's: the boat list, the Start and Race
+tabs, the start chart (zoom, Color, Names, full screen, Save start picture), Start Playback, the gun readout
+and findings, Start Speed Control, Start by boat, the Race Viewer (zoom, follow, full screen, leg buttons,
+Color, the scrubber, hover tips), Race Analysis and Performance Metrics.
 
-- **Line:** each boat's latest pin (end 0) and boat (end 1) ping at the gun
-  (within 30 min before it, else the first in the minute after), the median
-  over boats; a ⚠ chip when boats' ends are over 15 m apart. With no pinged
-  line the analysis gets a 100 m stand-in across the fleet at the gun
-  (`standInLine`), and the start cards and the line on the map are left out.
-- **Boats:** each log is a boat with the uploader's boat name and sail
-  number, labeled as everywhere in boat logs: "Rhumb Line (USA 833)", else
-  whichever was given (`boat.ts boatLabel`; `Boat.labeled`), with
-  "· second log" after a second one. The tables, the readout, the boat at
-  the gun and the telemetry show the whole label; beside a hull or dot on
-  a chart it's the sail number, else the name cut to 14 characters. Each is
-  thinned as `merge.ts` thins an uploaded log, with its 10 Hz fixes as
-  `fullRate`, heel and trim from the IMU, the bow from the class. Its finish
-  is its own RACE_END press (5 min–6 h after the gun), used for leg timing
-  only: the tables run with `places: false` (`ui/table.ts`), no Fin, start
-  or rounding places.
-- **Wind:** the analysis's own estimate, the bisector of the port and
-  starboard close-hauled headings on each beat (`wind.ts estimateTwd`); with
-  under 3 tacks on the beats or under 300 steady headings a ⚠ "wind rough"
-  chip (`ui/logs/raceView.ts windTrust`).
-- **Cards:** Start (the start chart, line chips, the boat at the gun with
-  Late), Replay (the Race Viewer map scrubbing: Start, 3:00 before to 1:00
-  after the gun at 10 Hz and framed on the start; Whole race, from 5 min
-  before the gun, `AnalyzeOptions.mapPreMs`), each boat at that moment (SOG,
-  VMG, heading, TWA, heel, trim, bow to the line unsigned), Speed through the
-  start (crossing dots after the gun only), Start by boat, Telemetry (speed,
-  VMG, TWA, heel or trim over the race, legs shaded, tacks and gybes ticked,
-  tap to replay; `ui/logs/telemetry.ts`) and Legs (legs from the boats' own
-  turns, marks est.).
+- **No places:** `logAnalysis` clears every finish, start and rounding place and builds the findings again
+  (no winner, no best or worst start, no places gained); the boat list, tables and their notes run with
+  `places: false`; the map's tips have no place, Start Playback no place to windward, and Color has no
+  Gain/loss (Rank only with two boats or more with a timed leg). No Coach tab, report, or Rounding & Finish
+  Positions. The Race Viewer's wind ladder rungs ("Leader", "… behind") are the regatta view's.
+- **Boats told apart:** Color opens on **Boat** (log starts only): each track, trail and hull in the boat list's
+  color; the map opens at the gun (no `t=`) with every boat a hull with its name.
+- **Never over:** no boat is ever called over; distances to the line are unsigned "to the line" (start chart,
+  gun readout, start table, start picture), Late only for a boat short of it, and Start Speed Control's
+  crossing dot only after the gun.
+- **Line:** each boat's latest pin (end 0) and boat (end 1) ping at the gun (within 30 min before it, else
+  the first in the minute after), the median over boats; a ⚠ chip when boats' ends are over 15 m apart. With
+  no pinged line the analysis gets a 100 m stand-in across the fleet at the gun (`standInLine`), never drawn:
+  the start chart, Start Playback and the start table are left off (`ui/logs/views.ts logCards`), and so is the
+  legs table when no boat completed a leg.
+- **Boats:** each log is a boat with the uploader's boat name and sail number, labeled as everywhere in boat
+  logs: "Rhumb Line (USA 833)", else whichever was given (`boat.ts boatLabel`; `Boat.labeled`), with
+  "· second log" after a second one. Each is thinned as `merge.ts` thins an uploaded log, with its 10 Hz fixes
+  as `fullRate`, heel and trim from the IMU, the bow from the class. Its finish is its own RACE_END press
+  (5 min–6 h after the gun), used for leg timing only.
+- **Wind:** the analysis's own estimate, with the regatta view's wind chip and confidence.
+- **Telemetry** (Race tab, log starts only): speed, VMG, TWA, heel or trim over the race for every boat, legs
+  shaded, the picked boat's tacks and gybes ticked, its cursor on the map's scrubber, a tap moves the replay
+  there (series `src/analysis/logTelemetry.ts`, worked out in the worker; chart `ui/logs/telemetry.ts`).
+- Times are Eastern (the race's offset is the Eastern one at the gun), the gun with its zone in the title line.
 
 **Upload flow**, in the existing worker (`src/vkxWorker.ts`, messages
 `detect` → `detected` and `packLogs` → `packedLogs`):

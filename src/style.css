@@ -2009,30 +2009,19 @@ html:not([data-route='logs']) #logs { display: none; }
 }
 @keyframes logs-pulse { from { opacity: 0.35; } }
 
-/* A start's race view (ui/logs/replay.ts): the full race view's cards, charts and tables on the boats' logs. */
-.logs-race-view .card + .card, .logs-race-view .logs-pick + .card { margin-top: 18px; }
-.logs-pick-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.logs-pick-boat { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
-.logs-pick-boat .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
-.logs-pick-boat .bname { font-weight: 400; color: var(--ink-2); }
-@media (pointer: coarse) {
-  .logs-pick-boat { min-height: 44px; }
-}
-.logs-map { overflow: hidden; margin: 0 calc(-1 * var(--card-pad-x)); }
-.logs-race-view .map-tools { margin-bottom: 6px; }
-.logs-race-view .scrub-lbl { min-width: 15em; }
+/*
+ * A start's race page (html[data-log-race], main.ts): the regatta race view (ui/app.ts in its boat-log mode) under the
+ * Boat logs area, with the breadcrumb and the boat logs' foot in place of the pickers and the RaceSense footer.
+ */
+html[data-log-race] .wrap { display: block; }
+html[data-log-race] #logs, html[data-log-race] .wrap > .controls, html[data-log-race] .wrap > footer, html[data-log-race] #report-open { display: none; }
+#summary h2 .chip { font-size: 0.8rem; font-weight: 600; vertical-align: middle; }
+.log-race-crumbs .logs-crumbs { margin: 4px 0 10px; }
 /* No Fin column in a log's tables (no places): the boat column pins at the left edge. */
-.logs-table .metrics .sticky1 { left: 0; }
-.logs-table .metrics.ranked .sticky1 { left: var(--rank-w); }
-table.logs-now { margin-top: 8px; }
-/* The readout scrolls sideways on its own; on a phone its last column clears the chat button over the card's corner. */
-.logs-now-wrap { overflow-x: auto; }
-@media (max-width: 600px) {
-  .logs-now th:last-child, .logs-now td:last-child { padding-right: 64px; }
-}
-.logs-now td.boat { font-weight: 700; }
+html[data-log-race] .metrics .sticky1 { left: 0; }
+html[data-log-race] .metrics.ranked .sticky1 { left: var(--rank-w); }
 /* The telemetry chart: drawn at the card's width, as Start Speed Control. */
-.logs-tele-wrap { margin-top: 6px; }
+.tele-chart { margin-top: 6px; }
 svg.chart.logs-tele { max-height: none; touch-action: pan-y; cursor: crosshair; }
 svg.logs-tele .tl-band { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
 svg.logs-tele .tl-grid { stroke: var(--rule); stroke-width: 1; }

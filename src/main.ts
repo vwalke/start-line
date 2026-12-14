@@ -6,6 +6,7 @@ import { markArea } from './areas';
 import { startFeedback } from './feedback/sheet';
 import { startLanding } from './landing/landing';
 import { REGATTAS_PATH, routeOf } from './landing/route';
+import { parseLogsPath } from './ui/logs/paths';
 import { watchTheme } from './theme';
 
 // Before anything else: mark the page started, and do nothing if another copy of this script already has
@@ -30,7 +31,12 @@ function start(): void {
   } else if (route === 'logs') {
     if (landing) landing.hidden = true;
     document.title = 'Boat logs | Recall';
-    void import('./ui/logs/page').then(({ startLogs }) => startLogs());
+    const view = parseLogsPath(location.pathname);
+    if (view.kind === 'race') {
+      // A start's page is the regatta race view on its logs (ui/app.ts in its boat-log mode), under the Boat logs area.
+      document.documentElement.dataset.logRace = '';
+      void import('./ui/app').then(({ startApp }) => startApp({ log: { dayId: view.dayId, raceId: view.raceId } }));
+    } else void import('./ui/logs/page').then(({ startLogs }) => startLogs());
   } else {
     // One <main> on show: the landing page's is set aside (the digest's is hidden until a race loads).
     if (landing) landing.hidden = true;

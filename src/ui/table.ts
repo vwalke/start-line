@@ -182,7 +182,7 @@ const RANK_NOTE = 'Rank: place in the current sort; =3 tied at the shown figure;
 /** The ⓘ line on Heel: what it is (at the gun, or averaged per leg), or that this feed has none (the columns are hidden). */
 export const heelNote = (a: RaceAnalysis, which: TableId): string =>
   !a.hasHeel
-    ? 'Heel: not in this feed, so the heel columns are hidden.'
+    ? `Heel: not in ${a.meta.sourceKind === 'vkx' ? 'these logs' : 'this feed'}, so the heel columns are hidden.`
     : which === 'start'
       ? 'Heel: leeward heel (+) at the gun, from the fix within 2 s.'
       : 'Heel: leeward heel (+), time-weighted, turns left out.';
@@ -200,8 +200,12 @@ export function headingChip(a: RaceAnalysis): Chip | null {
   );
 }
 
-/** The start table's key line: boats with no Vakaros fix and GPS-course headings, when present; column definitions and each boat's caveats in the ⓘ. */
-export function startTableKey(a: RaceAnalysis): KeyLine & { notes: string[] } {
+/**
+ * The start table's key line: boats with no Vakaros fix and GPS-course headings, when present; column definitions and each boat's caveats in the ⓘ.
+ * `places` false (boat logs): the log variant's columns, unsigned to the line, no ranks.
+ */
+export function startTableKey(a: RaceAnalysis, o: TableOptions = {}): KeyLine & { notes: string[] } {
+  const places = o.places ?? true;
   const starts = a.boats.flatMap((b) => (b.start ? [b.start] : []));
   const count = (f: (s: StartResult) => unknown): number => starts.filter(f).length;
   const chips: Chip[] = [];
@@ -218,21 +222,29 @@ export function startTableKey(a: RaceAnalysis): KeyLine & { notes: string[] } {
     });
   return {
     chips,
-    bullets: [
-      'Start: place among clean starters (V = Vakaros, ours = our check).',
-      'DTL (Vakaros): the device figure, bow-corrected; the primary number.',
-      'Check: our GPS estimate.',
-      'Late: our DTL ÷ speed to the line. Line pos: 0% pin, 100% RC.',
-      heelNote(a, 'start'),
-      SORT_NOTE,
-      RANK_NOTE,
-    ],
+    bullets: places
+      ? [
+          'Start: place among clean starters (V = Vakaros, ours = our check).',
+          'DTL (Vakaros): the device figure, bow-corrected; the primary number.',
+          'Check: our GPS estimate.',
+          'Late: our DTL ÷ speed to the line. Line pos: 0% pin, 100% RC.',
+          heelNote(a, 'start'),
+          SORT_NOTE,
+          RANK_NOTE,
+        ]
+      : [
+          'To line: the bow’s distance to the line at the gun, from the log.',
+          'Late: for a boat still short of the line, that distance ÷ its speed toward it. Line pos: 0% pin, 100% RC.',
+          heelNote(a, 'start'),
+          SORT_NOTE,
+        ],
     notes,
   };
 }
 
-/** The legs table's key line: TWA/VMG are estimates (⚠ when the wind is low confidence), and partial when present. */
-export function legsTableKey(a?: RaceAnalysis): KeyLine {
+/** The legs table's key line: TWA/VMG are estimates (⚠ when the wind is low confidence), and partial when present. `places` false: no places or ranks. */
+export function legsTableKey(a?: RaceAnalysis, o: TableOptions = {}): KeyLine {
+  const places = o.places ?? true;
   const chips: Chip[] = [];
   if (a) {
     const wind = windChip(a);
@@ -246,25 +258,25 @@ export function legsTableKey(a?: RaceAnalysis): KeyLine {
     chips,
     bullets: [
       "TWA / VMG: estimates vs the wind from the fleet's tacks; TWA = steady median.",
-      'Dist: meters sailed; Prog: straight line ÷ Dist. Time: leg, place at mark.',
-      'Upwind / Downwind: beats or runs summed; partial = not every leg timed, no place.',
+      places ? 'Dist: meters sailed; Prog: straight line ÷ Dist. Time: leg, place at mark.' : 'Dist: meters sailed; Prog: straight line ÷ Dist. Time: leg time.',
+      places ? 'Upwind / Downwind: beats or runs summed; partial = not every leg timed, no place.' : 'Upwind / Downwind: beats or runs summed; partial = not every leg timed.',
       'Tacks on beats, gybes on runs (both on reaches); a side held 10 s.',
       ...(a ? [heelNote(a, 'legs')] : []),
       SORT_NOTE,
-      RANK_NOTE,
+      ...(places ? [RANK_NOTE] : []),
     ],
   };
 }
 
 /** The start table's key line and ⓘ (column definitions, then each boat's start caveats so they're readable without hover). */
-export function startNotesHtml(a: RaceAnalysis, open = false): string {
-  const k = startTableKey(a);
+export function startNotesHtml(a: RaceAnalysis, open = false, o: TableOptions = {}): string {
+  const k = startTableKey(a, o);
   return capHtml(k.chips, infoHtml(k.bullets, { open, more: { title: 'Per boat', items: k.notes } }));
 }
 
 /** The legs table's key line and ⓘ. */
-export function legsNotesHtml(a?: RaceAnalysis, open = false): string {
-  const k = legsTableKey(a);
+export function legsNotesHtml(a?: RaceAnalysis, open = false, o: TableOptions = {}): string {
+  const k = legsTableKey(a, o);
   return capHtml(k.chips, infoHtml(k.bullets, { open }));
 }
 
