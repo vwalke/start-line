@@ -2195,8 +2195,6 @@ export function startApp(opts: { log?: LogRaceRef } = {}): void {
    * ready (asked for here: the wind comes from its wind series, read from the raw fixes in the worker).
    */
   function ladderAt(a: RaceAnalysis, t: number): LadderNow | null {
-    // A log start has no ladder rungs: they name a leader and each boat's distance behind it, a ranking.
-    if (logRef) return null;
     if (!ensureCoach(a)) return null;
     const model = coach?.model;
     return model ? ladderReader(a, model)(t) : null;

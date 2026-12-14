@@ -24,6 +24,10 @@ import { colourControls } from '../src/ui/speed';
 import { startSogKey } from '../src/ui/startSog';
 import { startPngSvg } from '../src/ui/startPng';
 import { legsNotesHtml, legsTable, startNotesHtml, startTable } from '../src/ui/table';
+import { buildCoach, coachRaw, type CoachModel } from '../src/analysis/coach';
+import { ladderReader } from '../src/analysis/coach/ladderNow';
+import type { RaceAnalysis } from '../src/analysis/types';
+import { coachRace, fixtureRace } from './helpers';
 import { GUN, synthLog } from './logsRaceHelpers';
 
 const RACE = { gunMs: GUN, label: '1:15 PM start', fleet: 'J/70', place: 'Annapolis, MD' };
@@ -260,6 +264,44 @@ describe('the map on a log start: each boat told apart', () => {
     const cut3 = analyzeLogRace(RACE, FLEET.map((b) => ({ ...b, track: cut(b.track, 3 * 60_000) }))).analysis;
     if (cut3.legs.length === 1) expect(mapKey(cut3, { colour: 'boat', log: true }).chips.map((c) => c.text)).not.toContain('one leg');
     expect(mapKey(a, { colour: 'boat', log: true }).chips.map((c) => c.text)).toContain('legs from the turns');
+  });
+});
+
+describe('the wind ladder on the Race Viewer: a log start draws it as a regatta does', () => {
+  /**
+   * The rungs' labels every 20 s from the gun, each boat selected in turn (the app's ladderAt: coach/ladderNow.ts),
+   * until both a "Leader" and a "… behind" have been drawn.
+   */
+  function labels(ra: RaceAnalysis, m: CoachModel): string[] {
+    const read = ladderReader(ra, m);
+    const out: string[] = [];
+    const done = () => out.includes('Leader') && out.some((x) => / behind$/.test(x));
+    for (let t = ra.meta.gunMs + 30_000; t < m.endMs && !done(); t += 20_000) {
+      for (const b of ra.boats) {
+        const f = scrubFrame(ra, b.id, null, {}, { t, win: [t - 120_000, t], trailMs: 120_000, ladder: read(t) });
+        for (const d of f.rungs) if (d.label) out.push(d.label.text);
+      }
+    }
+    return out;
+  }
+
+  it('a log start: the leader’s rung and the selected boat’s distance behind it', () => {
+    const r = analyzeLogRace(RACE, FLEET);
+    const raw = coachRaw(r.analysis, r.data);
+    const m = buildCoach(r.analysis, raw.wind, raw.crossMs, raw.zones ?? null, raw.heel ?? null, raw.turns ?? null, raw.overStart ?? null)!;
+    expect(m).toBeTruthy();
+    const l = labels(r.analysis, m);
+    expect(l).toContain('Leader');
+    expect(l.some((x) => / behind$/.test(x))).toBe(true);
+    // Never over early on the ladder either.
+    expect(l.join(' ')).not.toMatch(/over early|\bOCS\b/i);
+  });
+
+  it('the regatta view: the same rungs, unchanged', () => {
+    const { a: ra, m } = coachRace(fixtureRace());
+    const l = labels(ra, m);
+    expect(l).toContain('Leader');
+    expect(l.some((x) => / behind$/.test(x))).toBe(true);
   });
 });
 

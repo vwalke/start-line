@@ -1561,9 +1561,9 @@ Color, the scrubber, hover tips), Race Analysis and Performance Metrics.
 
 - **No places:** `logAnalysis` clears every finish, start and rounding place and builds the findings again
   (no winner, no best or worst start, no places gained); the boat list, tables and their notes run with
-  `places: false`; the map's tips have no place, Start Playback no place to windward, no ladder rungs (they
-  name a leader), and Color has no Gain/loss (Rank only with two boats or more with a timed leg). No Coach tab,
-  report, or Rounding & Finish Positions.
+  `places: false`; the map's tips have no place, Start Playback no place to windward, and Color has no
+  Gain/loss (Rank only with two boats or more with a timed leg). No Coach tab, report, or Rounding & Finish
+  Positions. The Race Viewer's wind ladder rungs ("Leader", "… behind") are the regatta view's.
 - **Boats told apart:** Color opens on **Boat** (log starts only): each track, trail and hull in the boat list's
   color; the map opens at the gun (no `t=`) with every boat a hull with its name.
 - **Never over:** no boat is ever called over; distances to the line are unsigned "to the line" (start chart,
