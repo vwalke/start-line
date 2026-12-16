@@ -26,8 +26,6 @@ export interface DayBoat {
   t0: number;
   t1: number;
   estimatedEnd: boolean;
-  /** In the start because it sailed it, not one of its starters: its own gun (`gunMs`) or place at it differs. */
-  joined?: boolean;
   url: string;
 }
 

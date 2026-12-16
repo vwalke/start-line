@@ -40,8 +40,6 @@ export interface LogBoatInput {
   track: PayloadTrack;
   /** A second log of the same sail in this start ("second log"). */
   second?: boolean;
-  /** In the start because it sailed it, not one of its starters (its own gun or place at it differs). */
-  joined?: boolean;
 }
 
 /** Where the start line came from: how many boats pinged it, and how far apart their ends were. */

@@ -25,7 +25,7 @@ import { isFallbackPlace, newBudget, placeName, type GeocodeBudget, type Geocode
 import { PayloadError, decodePayloadRaw, gunzip, sha256Hex, type PayloadTrack } from '../src/data/vkx/compact';
 import { logPayloadProblems } from '../src/data/vkx/validate';
 import { MAX_RACES_PER_FILE, fixAt } from '../src/data/logs/detect';
-import { RACE_GUN_MS, SAILED_FAR_GUN_MS, dayCenter, joinDay, joinRace, joinsBySailing, raceCenter, startersOf, type RaceTrack } from '../src/data/logs/group';
+import { RACE_GUN_MS, dayCenter, joinDay, joinRace, joinRaceByEnd, raceCenter } from '../src/data/logs/group';
 import { boatIdentity, knownClass, replacesBoat, sameBoat, validBoatName, validSail, type BoatId } from '../src/data/logs/boat';
 import { DAY_RE, dayLabel, easternDay, easternDayEnd, startLabel } from '../src/data/logs/time';
 
@@ -114,16 +114,13 @@ interface EntryRow {
   t1: number;
   flags: string | null;
 }
-/**
- * log_entries.flags: the boat's position at its gun (a race's position is its starters' median), an estimated end, the
- * boat's name, and whether it joined the race by sailing it rather than starting with it.
- */
+/** log_entries.flags: the boat's position at its gun (a race's position is their median), its end, and the boat's name. */
 interface EntryFlags {
   gunLat: number;
   gunLon: number;
   estimatedEnd?: true;
-  /** In the race because it sailed it (src/data/logs/group.ts joinsBySailing), not one of its starters. */
-  sailed?: true;
+  /** The boat's RACE_END press (group.ts joinRaceByEnd); absent with an estimated end and on rows from before it was kept. */
+  raceEndMs?: number;
   /** The boat's name as the uploader typed it (the file's latest upload; absent on older rows). */
   boatName?: string;
 }
@@ -267,16 +264,9 @@ async function recompute(db: D1Like, raceId: string): Promise<void> {
   }
   const at = es.map((e) => {
     const f = flagsOf(e);
-    return { e, f, gunMs: e.gun_ms, lat: f?.gunLat ?? race.lat, lon: f?.gunLon ?? race.lon, sailed: !!f?.sailed };
+    return { gunMs: e.gun_ms, lat: f?.gunLat ?? race.lat, lon: f?.gunLon ?? race.lon };
   });
-  const starters = new Set(startersOf(at));
-  // Boats that started together outnumbering the race's first starters become its starters.
-  for (const b of at) {
-    if (!b.f || b.sailed === !starters.has(b)) continue;
-    const next: EntryFlags = { ...b.f, sailed: starters.has(b) ? undefined : true };
-    await db.prepare('UPDATE log_entries SET flags = ? WHERE race_id = ? AND file_id = ?').bind(JSON.stringify(next), b.e.race_id, b.e.file_id).run();
-  }
-  const c = raceCenter([...starters]);
+  const c = raceCenter(at);
   const classes = new Set((await whereIn<FileRow>(db, FILE_COLS, 'log_files', 'id', es.map((e) => e.file_id))).map((f) => f.boat_class ?? ''));
   const fleet = classes.size === 1 ? [...classes][0] || null : null;
   await db.prepare('UPDATE log_races SET gun_ms = ?, lat = ?, lon = ?, fleet = ? WHERE id = ?').bind(c.gunMs, c.lat, c.lon, fleet, raceId).run();
@@ -292,52 +282,6 @@ async function dropEmptyFiles(db: D1Like, fileIds: Iterable<string>): Promise<vo
     const left = await db.prepare('SELECT race_id FROM log_entries WHERE file_id = ? LIMIT 1').bind(id).first();
     if (!left) await db.prepare('DELETE FROM log_files WHERE id = ?').bind(id).run();
   }
-}
-
-/** Payloads read from R2 to look for a race a boat sailed, at most, per upload and per race. */
-export const SAILED_LOOKS = 8;
-export const SAILED_LOOKS_PER_RACE = 4;
-
-/**
- * The race of `held` (the day's races with boats in them) the boat `mine` sailed, by its track against theirs
- * (group.ts joinsBySailing): the most time together if several. Never a race this file is already in (one of its other
- * races). A payload that can't be read is no evidence: with none, no race.
- */
-async function sailedRace(db: D1Like, bucket: R2BucketLike, held: RaceRow[], entries: EntryRow[], fileId: string | null, mine: RaceTrack): Promise<RaceRow | null> {
-  const near = held
-    .filter((r) => Math.abs(r.gun_ms - mine.gunMs) <= SAILED_FAR_GUN_MS && !entries.some((e) => e.race_id === r.id && e.file_id === fileId))
-    .sort((a, b) => Math.abs(a.gun_ms - mine.gunMs) - Math.abs(b.gun_ms - mine.gunMs));
-  if (!near.length) return null;
-  const files = new Map((await whereIn<FileRow>(db, FILE_COLS, 'log_files', 'id', entries.filter((e) => near.some((r) => r.id === e.race_id)).map((e) => e.file_id))).map((f) => [f.id, f]));
-  let looks = SAILED_LOOKS;
-  let best: RaceRow | null = null;
-  let bestMs = 0;
-  for (const r of near) {
-    // Its starters first, nearest the race's gun.
-    const es = entries
-      .filter((e) => e.race_id === r.id && files.get(e.file_id)?.status === 'ok')
-      .sort((a, b) => Number(!!flagsOf(a)?.sailed) - Number(!!flagsOf(b)?.sailed) || Math.abs(a.gun_ms - r.gun_ms) - Math.abs(b.gun_ms - r.gun_ms))
-      .slice(0, Math.min(SAILED_LOOKS_PER_RACE, looks));
-    looks -= es.length;
-    const boats: RaceTrack[] = [];
-    for (const e of es) {
-      try {
-        const obj = await bucket.get(e.r2_key);
-        if (!obj) continue;
-        const p = decodePayloadRaw(await gunzip(new Uint8Array(await obj.arrayBuffer())));
-        boats.push({ gunMs: e.gun_ms, endMs: p.header.endMs ?? e.gun_ms, estimatedEnd: !!p.header.estimatedEnd, boatClass: files.get(e.file_id)?.boat_class ?? null, t: p.t, lat: p.lat, lon: p.lon });
-      } catch (err) {
-        if (!(err instanceof PayloadError)) throw err;
-      }
-    }
-    const ms = boats.length ? joinsBySailing(mine, { gunMs: r.gun_ms, boats }) : null;
-    if (ms != null && ms > bestMs) {
-      best = r;
-      bestMs = ms;
-    }
-    if (looks <= 0) break;
-  }
-  return best;
 }
 
 // ---- POST /api/logs/upload
@@ -416,18 +360,23 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     }
 
     const races = await all<RaceRow>(db, `SELECT ${RACE_COLS} FROM log_races WHERE day_id = ?`, day.id);
-    const dayEntries = await whereIn<EntryRow>(db, ENTRY_COLS, 'log_entries', 'race_id', races.map((r) => r.id));
-    const held = races.filter((r) => dayEntries.some((e) => e.race_id === r.id));
+    // Races with boats in them first; a race this file's resend just emptied only if none matches (kept, not renewed).
+    const es = await whereIn<EntryRow>(db, ENTRY_COLS, 'log_entries', 'race_id', races.map((r) => r.id));
+    const held = races.filter((r) => es.some((e) => e.race_id === r.id));
     const asJoin = (rs: RaceRow[]) => rs.map((r) => ({ ...r, gunMs: r.gun_ms }));
-    // Started with a race; else sailed one; else the race this file's earlier upload just left (kept, not renewed).
-    let race = joinRace(asJoin(held), gun, at) as RaceRow | null;
-    let sailed = false;
-    if (!race) {
-      const mine: RaceTrack = { gunMs: gun, endMs: h.endMs ?? gun, estimatedEnd: !!h.estimatedEnd, boatClass, t: track.t, lat: track.lat, lon: track.lon };
-      race = await sailedRace(db, bucket, held, dayEntries, file?.id ?? null, mine);
-      sailed = !!race;
-    }
-    race ??= joinRace(asJoin(races.filter((r) => !held.includes(r))), gun, at) as RaceRow | null;
+    // Its RACE_END press; never another race's own (this file's other races).
+    const raceEndMs = h.estimatedEnd ? null : (h.endMs ?? null);
+    const endOf = (e: EntryRow): number[] => {
+      const t = e.file_id === file?.id ? undefined : flagsOf(e)?.raceEndMs;
+      return Number.isFinite(t) ? [t!] : [];
+    };
+    let race = (joinRace(asJoin(held), gun, at) ??
+      joinRaceByEnd(
+        held.map((r) => ({ ...r, gunMs: r.gun_ms, ends: es.filter((e) => e.race_id === r.id).flatMap(endOf) })),
+        gun,
+        raceEndMs,
+      ) ??
+      joinRace(asJoin(races.filter((r) => !held.includes(r))), gun, at)) as RaceRow | null;
     if (!race) {
       race = { id: newLogId(), day_id: day.id, gun_ms: gun, lat: at.lat, lon: at.lon, fleet: boatClass, label: null };
       await db
@@ -476,8 +425,8 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
       gunLat: at.lat,
       gunLon: at.lon,
       ...(h.estimatedEnd ? { estimatedEnd: true as const } : {}),
+      ...(raceEndMs != null ? { raceEndMs } : {}),
       ...(boatName ? { boatName } : {}),
-      ...(sailed ? { sailed: true as const } : {}),
     };
     await db
       .prepare('INSERT INTO log_entries (race_id, file_id, gun_ms, r2_key, payload_sha, bytes, rate_hz, t0, t1, flags, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -657,8 +606,6 @@ export interface DayBoat {
   t0: number;
   t1: number;
   estimatedEnd: boolean;
-  /** In the start because it sailed it, not one of its starters: its own gun (`gunMs`) or place at it differs. */
-  joined: boolean;
   url: string;
 }
 
@@ -710,7 +657,6 @@ export async function handleDay(ctx: LogsCtx, deps: LogsDeps = {}): Promise<Resp
           t0: e.t0,
           t1: e.t1,
           estimatedEnd: !!flagsOf(e)?.estimatedEnd,
-          joined: !!flagsOf(e)?.sailed,
           url: logDataUrl(r.id, f.id, e.payload_sha),
         });
       }

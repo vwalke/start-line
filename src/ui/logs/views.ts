@@ -158,11 +158,6 @@ ${footHtml()}`;
 export const uploaderLine = (b: { mine: boolean; by: string }): string =>
   b.mine ? 'uploaded by you' : b.by ? `uploaded by ${/^[aeiou]/i.test(b.by) ? 'an' : 'a'} ${b.by} sailor` : 'uploaded by a Recall sailor';
 
-export const JOINED_TITLE = "This boat's own timer read another gun, or it was away from the line at the gun. It's in this start because it sailed the race with these boats.";
-
-/** A boat that joined a start by sailing it: its own gun, Eastern ("own gun 1:52:00 PM"). */
-export const joinedChip = (gunMs: number): string => `<span class="chip" title="${esc(JOINED_TITLE)}">own gun ${esc(easternClockSec(gunMs))}</span>`;
-
 /** "1:55 PM start · 3 boats" */
 export const raceLine = (r: { label: string; boats: unknown[] }): string => `${r.label} · ${plural(r.boats.length, 'boat')}`;
 
@@ -175,7 +170,7 @@ export function dayHtml(v: DayView, removing: string | null = null): string {
         .map(
           (b, i) => `<li>
   <span class="logs-sw" style="background:${boatColor(i)}" aria-hidden="true"></span>
-  <span class="logs-boat"><strong>${esc(boatLabel(b))}</strong>${b.boatClass ? ` <span class="logs-class">${esc(b.boatClass)}</span>` : ''}${b.second ? ' <span class="chip">second log</span>' : ''}${b.joined ? ` ${joinedChip(b.gunMs)}` : ''}
+  <span class="logs-boat"><strong>${esc(boatLabel(b))}</strong>${b.boatClass ? ` <span class="logs-class">${esc(b.boatClass)}</span>` : ''}${b.second ? ' <span class="chip">second log</span>' : ''}
   <span class="logs-by">${esc(uploaderLine(b))}</span></span>
   ${b.mine ? `<button type="button" class="logs-remove logs-btn-quiet" data-logs="remove" data-file="${esc(b.fileId)}" data-boat="${esc(boatLabel(b))}"${removing === b.fileId ? ' disabled' : ''}>${removing === b.fileId ? 'Removing…' : 'Remove'}</button>` : ''}
 </li>`,

@@ -1645,33 +1645,20 @@ other origins as the auth routes do.
   position (nearest wins); otherwise a new day is made, centered on the gun
   position rounded to 0.01°.
 - A boat joins the start whose gun is within 30 s of its own **and** whose
-  position is within 2 km (nearest gun wins): it started with them.
-- Failing that, it joins a start it **sailed** (`group.ts joinsBySailing`): a
-  boat whose timer read another gun, or that was away from the line at its gun
-  (a late boat, another start sequence), but raced with them. The server reads
-  up to 4 logs of each start whose gun is within 10 min (8 logs an upload) from
-  R2 and compares tracks every 10 s over the time both were racing (gun to
-  RACE_END): the boat must be within 300 m of one of the start's boats for at
-  least 15 min **and** at least half that time; its gun within 2 min of the
-  start's, or within 10 min only when its RACE_END press is within 10 s of one
-  of theirs; and a boat of another class (both given) is no evidence. Most
-  time together wins; a log that can't be read is no evidence (a new start:
-  it fails safe). That keeps apart back-to-back races (guns over 10 min
-  apart), another fleet starting minutes later on the same water (it doesn't
-  finish with this one), another class, and a practice or stopped start (a
-  gun and an end seconds later share no racing time). The entry is flagged
-  `sailed` (`log_entries.flags`); the day API gives it `joined: true` and the
-  day page an "own gun 1:52:00 PM" chip. In the start's analysis a joined boat
-  more than 300 m from the line at the gun is away from the line (no start
-  figure of it sets the scale; its finding says how far out it was), however
-  few boats started. The upload's preview (`/api/logs/resolve`) still says
-  "as a new start" for such a boat: it has no track to compare.
-- The start's gun and position (and so its label) are the medians of its
-  **starters'** (`group.ts startersOf`): the boats that joined by gun and
-  position, unless more of its boats started together than that, who then
-  are; recomputed on every join and removal. An emptied start is deleted, and
-  so is an emptied day. Sending a log again re-sorts it: its old entry goes
-  first, so it can move to the start it sailed.
+  position is within 2 km (nearest gun wins). Failing that, it joins the
+  start whose gun is within 2 min of its own **and** one of whose boats
+  pressed RACE_END within 10 s of its own RACE_END press (nearest gun wins):
+  a boat whose timer read another gun, or that started away from the rest,
+  but finished with them (`group.ts joinRaceByEnd`). Timer data only; an
+  estimated end (no RACE_END press) matches nothing. Otherwise it's a new
+  start. The press is kept in the entry's `log_entries.flags` (`raceEndMs`);
+  entries stored before it was kept have none, so nothing joins them by
+  their end until their log is sent again. Sending a log again sorts it as
+  a first upload would (its old entry goes first), keeping its old start
+  only when it would otherwise make a new one.
+  The start's gun and position are the medians of its boats', recomputed on
+  every join and removal. An emptied start is deleted, and so is an emptied
+  day.
 - A new day's place is named when it's made: (1) the nearest seed
   venue within 15 km (`src/data/logs/venues.ts`: Annapolis, MD, Cascais, PT,
   and the other fixture venues, as RaceSense writes them); (2) else
