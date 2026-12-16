@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeRace } from '../src/analysis/analyze';
-import { smooth, turnThresholds, zigzag } from '../src/analysis/course';
+import { smooth, turnAfterFinish, turnThresholds, zigzag } from '../src/analysis/course';
 import { EARTH_R, wrap180, type Vec } from '../src/analysis/geo';
 import type { RaceAnalysis } from '../src/analysis/types';
 import { classifyLeg, straddles } from '../src/analysis/wind';
@@ -175,6 +175,17 @@ describe('zigzag turn detection', () => {
     // 200 m of beat after the gate: under h (300) but over finalH (100).
     expect(pat(path(0, 1000, 0, 1000, 0, 200))).toBe('TBTB');
     expect(pat(path(0, 1000, 0, 1000, 0, 50))).toBe('TBT');
+  });
+
+  it('drops a last turn made after the finish: the leg after it is sailed at under half the pace of the earlier ones', () => {
+    const after = (s: number[]): boolean => turnAfterFinish(s, zigzag(s, 300, 100));
+    // Finished at the bottom, then 200 m back up at 2 m a sample (the beats were 10).
+    const slow = [...path(0, 1000, 0, 1000, 0), ...Array.from({ length: 100 }, (_, i) => 2 * (i + 1))];
+    expect(pat(slow)).toBe('TBTB');
+    expect(after(slow)).toBe(true);
+    // A short beat to a finish above the leeward gate at racing pace, and a full run drifting about after the finish, stay.
+    expect(after(path(0, 1000, 0, 1000, 0, 200))).toBe(false);
+    expect(after([...path(0, 1000, 0, 1000, 0), ...Array(300).fill(0)])).toBe(false);
   });
 
   it('ignores wiggles under the hysteresis (OCS return, penalty turn)', () => {

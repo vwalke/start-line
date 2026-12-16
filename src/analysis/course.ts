@@ -93,6 +93,29 @@ const STEP_MS = 1000;
 const SMOOTH_HALF = 10;
 /** A leg back down the axis where the fleet swings this far (× the leg's length) to one side rounds a mark the zigzag can't see (a reach). */
 const BENT_SWING = 0.4;
+/** A last leg made good along the axis under this share of the boat's own earlier legs the same way is sailing after the finish. */
+const POST_FINISH_PACE = 0.5;
+
+/**
+ * Is the boat's last turn one it made after finishing (sailing on, before its finish time, back up the course)? Its
+ * leg after the turn makes good along the axis, turn → 90% of the furthest it got (drifting about after a real finish
+ * doesn't slow it), under POST_FINISH_PACE of its median pace on its earlier legs the same way (gun → first turn
+ * counts). False with no earlier leg the same way.
+ */
+export function turnAfterFinish(s: ArrayLike<number>, ex: Extreme[]): boolean {
+  const n = ex.length;
+  if (n < 2) return false;
+  const pace = (a: number, b: number): number => Math.abs(s[b] - s[a]) / Math.max(1, b - a);
+  const before: number[] = [];
+  for (let k = n - 2; k >= 0; k -= 2) before.push(pace(k ? ex[k - 1].i : 0, ex[k].i));
+  const last = ex[n - 1];
+  const away = (i: number): number => (last.type === 'B' ? s[i] - s[last.i] : s[last.i] - s[i]);
+  let far = 0;
+  for (let i = last.i + 1; i < s.length; i++) far = Math.max(far, away(i));
+  let i = last.i + 1;
+  while (i < s.length - 1 && away(i) < 0.9 * far) i++;
+  return pace(last.i, i) < POST_FINISH_PACE * median(before);
+}
 
 export interface FleetBoat {
   id: string;
@@ -297,7 +320,9 @@ export function fleetTurns(boats: FleetBoat[], gunMs: number, axisHint?: Vec): F
     }
     const range = hi - lo;
     const { h, finalH } = turnThresholds(range);
-    const turns = zigzag(s, h, finalH).map((e) => {
+    const ex = zigzag(s, h, finalH);
+    if (p.b.finishMs != null && turnAfterFinish(s, ex)) ex.pop();
+    const turns = ex.map((e) => {
       const i = refine(raw, e.i, e.type);
       const hole = turnInHole(p.b.tr, axis, p.t[i], e.type);
       return { type: e.type, t: hole?.t ?? p.t[i], xy: hole?.xy ?? ([p.x[i], p.y[i]] as Vec) };
