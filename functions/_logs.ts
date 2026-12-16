@@ -25,7 +25,7 @@ import { isFallbackPlace, newBudget, placeName, type GeocodeBudget, type Geocode
 import { PayloadError, decodePayloadRaw, gunzip, sha256Hex, type PayloadTrack } from '../src/data/vkx/compact';
 import { logPayloadProblems } from '../src/data/vkx/validate';
 import { MAX_RACES_PER_FILE, fixAt } from '../src/data/logs/detect';
-import { RACE_GUN_MS, dayCenter, joinDay, joinRace, raceCenter } from '../src/data/logs/group';
+import { RACE_GUN_MS, dayCenter, joinDay, joinRace, joinRaceByEnd, raceCenter } from '../src/data/logs/group';
 import { boatIdentity, knownClass, replacesBoat, sameBoat, validBoatName, validSail, type BoatId } from '../src/data/logs/boat';
 import { DAY_RE, dayLabel, easternDay, easternDayEnd, startLabel } from '../src/data/logs/time';
 
@@ -114,11 +114,13 @@ interface EntryRow {
   t1: number;
   flags: string | null;
 }
-/** log_entries.flags: the boat's position at its gun (a race's position is their median), an estimated end, and the boat's name. */
+/** log_entries.flags: the boat's position at its gun (a race's position is their median), its end, and the boat's name. */
 interface EntryFlags {
   gunLat: number;
   gunLon: number;
   estimatedEnd?: true;
+  /** The boat's RACE_END press (group.ts joinRaceByEnd); absent with an estimated end and on rows from before it was kept. */
+  raceEndMs?: number;
   /** The boat's name as the uploader typed it (the file's latest upload; absent on older rows). */
   boatName?: string;
 }
@@ -358,11 +360,23 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     }
 
     const races = await all<RaceRow>(db, `SELECT ${RACE_COLS} FROM log_races WHERE day_id = ?`, day.id);
-    let race = joinRace(
-      races.map((r) => ({ ...r, gunMs: r.gun_ms })),
-      gun,
-      at,
-    ) as RaceRow | null;
+    // Races with boats in them first; a race this file's resend just emptied only if none matches (kept, not renewed).
+    const es = await whereIn<EntryRow>(db, ENTRY_COLS, 'log_entries', 'race_id', races.map((r) => r.id));
+    const held = races.filter((r) => es.some((e) => e.race_id === r.id));
+    const asJoin = (rs: RaceRow[]) => rs.map((r) => ({ ...r, gunMs: r.gun_ms }));
+    // Its RACE_END press; never another race's own (this file's other races).
+    const raceEndMs = h.estimatedEnd ? null : (h.endMs ?? null);
+    const endOf = (e: EntryRow): number[] => {
+      const t = e.file_id === file?.id ? undefined : flagsOf(e)?.raceEndMs;
+      return Number.isFinite(t) ? [t!] : [];
+    };
+    let race = (joinRace(asJoin(held), gun, at) ??
+      joinRaceByEnd(
+        held.map((r) => ({ ...r, gunMs: r.gun_ms, ends: es.filter((e) => e.race_id === r.id).flatMap(endOf) })),
+        gun,
+        raceEndMs,
+      ) ??
+      joinRace(asJoin(races.filter((r) => !held.includes(r))), gun, at)) as RaceRow | null;
     if (!race) {
       race = { id: newLogId(), day_id: day.id, gun_ms: gun, lat: at.lat, lon: at.lon, fleet: boatClass, label: null };
       await db
@@ -407,7 +421,13 @@ export async function handleUpload(ctx: LogsCtx, deps: LogsDeps = {}): Promise<R
     const key = logObjectKey(day.id, race.id, file.id);
     const sha = await sha256Hex(gz);
     await bucket.put(key, gz, { httpMetadata: { contentType: PAYLOAD_TYPE }, customMetadata: { sha, race: race.id, file: file.id } });
-    const flags: EntryFlags = { gunLat: at.lat, gunLon: at.lon, ...(h.estimatedEnd ? { estimatedEnd: true as const } : {}), ...(boatName ? { boatName } : {}) };
+    const flags: EntryFlags = {
+      gunLat: at.lat,
+      gunLon: at.lon,
+      ...(h.estimatedEnd ? { estimatedEnd: true as const } : {}),
+      ...(raceEndMs != null ? { raceEndMs } : {}),
+      ...(boatName ? { boatName } : {}),
+    };
     await db
       .prepare('INSERT INTO log_entries (race_id, file_id, gun_ms, r2_key, payload_sha, bytes, rate_hz, t0, t1, flags, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(race.id, file.id, gun, key, sha, gz.length, h.rateHz, h.t0, h.t1, JSON.stringify(flags), 0)

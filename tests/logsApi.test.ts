@@ -414,7 +414,7 @@ describe('days and races across boats', () => {
       await body(await upload(r, users[1].cookie, oneRaceLog(GUN + 20_000, { endAfter: 45, ...east(800) }), { sail: 'USA 101', boatClass: 'J/70' })),
       await body(await upload(r, users[2].cookie, oneRaceLog(GUN + 4_000, { endAfter: 45, ...east(1_500) }), { sail: 'USA 42', boatClass: 'J/70' })),
       await body(await upload(r, users[3].cookie, oneRaceLog(GUN + 60_000, { endAfter: 45 }), { sail: 'USA 7', boatClass: 'J/105' })),
-      await body(await upload(r, users[4].cookie, oneRaceLog(GUN, { endAfter: 45, ...east(5_000) }), { sail: 'USA 1290' })),
+      await body(await upload(r, users[4].cookie, oneRaceLog(GUN, { endAfter: 50, ...east(5_000) }), { sail: 'USA 1290' })),
     ];
     expect(new Set(ups.map((u) => u.dayId)).size).toBe(1);
     expect(ups[1].raceId).toBe(ups[0].raceId);

@@ -1645,7 +1645,17 @@ other origins as the auth routes do.
   position (nearest wins); otherwise a new day is made, centered on the gun
   position rounded to 0.01°.
 - A boat joins the start whose gun is within 30 s of its own **and** whose
-  position is within 2 km (nearest gun wins); otherwise it's a new start.
+  position is within 2 km (nearest gun wins). Failing that, it joins the
+  start whose gun is within 2 min of its own **and** one of whose boats
+  pressed RACE_END within 10 s of its own RACE_END press (nearest gun wins):
+  a boat whose timer read another gun, or that started away from the rest,
+  but finished with them (`group.ts joinRaceByEnd`). Timer data only; an
+  estimated end (no RACE_END press) matches nothing. Otherwise it's a new
+  start. The press is kept in the entry's `log_entries.flags` (`raceEndMs`);
+  entries stored before it was kept have none, so nothing joins them by
+  their end until their log is sent again. Sending a log again sorts it as
+  a first upload would (its old entry goes first), keeping its old start
+  only when it would otherwise make a new one.
   The start's gun and position are the medians of its boats', recomputed on
   every join and removal. An emptied start is deleted, and so is an emptied
   day.
