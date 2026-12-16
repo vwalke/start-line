@@ -3713,7 +3713,7 @@ export function startApp(opts: { log?: LogRaceRef } = {}): void {
     const got = await Promise.all(
       race.boats.map(async (b) => {
         try {
-          return { id: b.fileId, sail: b.sail, name: b.name, boatClass: b.boatClass, ...(b.second ? { second: true } : {}), bytes: await fetchLog(b.url) };
+          return { id: b.fileId, sail: b.sail, name: b.name, boatClass: b.boatClass, ...(b.second ? { second: true } : {}), ...(b.joined ? { joined: true } : {}), bytes: await fetchLog(b.url) };
         } catch {
           return null;
         }
