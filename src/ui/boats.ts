@@ -7,6 +7,7 @@ import { boatColor, NC_COLOR } from './charts';
 import { ACT, ACT_KEY, ACT_MORE, ACT_ROW } from './act';
 import { boatLabel, esc } from './format';
 import { UNOFFICIAL_PLACE, codeShort, codeWords, isTracker, noFinishYet, unofficialNoteHtml } from './resultText';
+import { unfixedLabel, unfixedMark } from './unfixed';
 
 /**
  * Boats set aside as not racing: a collapsed group under the competitors
@@ -46,8 +47,9 @@ function logItems(a: RaceAnalysis, highlight: string | null): string {
   return a.boats
     .map((b) => {
       const label = boatLabel(b, b.id);
-      return `<li><button type="button" class="boat-item ${ACT_ROW}" data-id="${esc(b.id)}" aria-pressed="${highlight === b.id}" aria-label="${esc(label)}" title="${esc(label)}">
-        <i class="sw" style="background:${boatColor(b, a.boats.length)}"></i><b class="sail ${ACT_KEY}">${esc(label)}</b></button></li>`;
+      const full = unfixedLabel(label, b);
+      return `<li><button type="button" class="boat-item ${ACT_ROW}" data-id="${esc(b.id)}" aria-pressed="${highlight === b.id}" aria-label="${esc(full)}" title="${esc(full)}">
+        <i class="sw" style="background:${boatColor(b, a.boats.length)}"></i><b class="sail ${ACT_KEY}">${esc(label)}</b>${unfixedMark(b)}</button></li>`;
     })
     .join('');
 }
@@ -69,10 +71,10 @@ export function boatList(a: RaceAnalysis, highlight: string | null, ncOpen = fal
       const how = b.finishCode ? codeWords(b) : b.finishPos == null ? (a.meta.inProgress ? noFinishYet(a.meta) : 'did not finish') : `finished ${b.finishPos}${tracker ? `, ${UNOFFICIAL_PLACE}` : ''}`;
       // An uploaded boat log (data/vkx): a small tag, the full words in the label.
       const log = b.log ? `from boat log · ${b.log.rateHz} Hz` : '';
-      const label = `#${b.sail}${b.name !== `#${b.sail}` ? ` ${b.name}` : ''}, ${how}${log ? `, ${log}` : ''}`;
+      const label = unfixedLabel(`#${b.sail}${b.name !== `#${b.sail}` ? ` ${b.name}` : ''}, ${how}${log ? `, ${log}` : ''}`, b);
       const tag = log ? `<span class="log-hz" title="${esc(log)}" aria-hidden="true">${b.log!.rateHz}</span>` : '';
       return `<li><button type="button" class="boat-item ${ACT_ROW}" data-id="${esc(b.id)}" aria-pressed="${highlight === b.id}" aria-label="${esc(label)}" title="${esc(label)}">
-        <i class="sw" style="background:${boatColor(b, a.boats.length)}"></i><b class="sail ${ACT_KEY}">${esc(b.sail)}</b>${name}<span class="pos">${pos}${tag}</span></button></li>`;
+        <i class="sw" style="background:${boatColor(b, a.boats.length)}"></i><b class="sail ${ACT_KEY}">${esc(b.sail)}</b>${name}${unfixedMark(b)}<span class="pos">${pos}${tag}</span></button></li>`;
     })
     .join('');
   return `<div class="boats-head"><h3 id="boats-title">Boats</h3><button type="button" class="boats-clear" data-clear${highlight ? '' : ' disabled'}>Clear</button></div>

@@ -6,7 +6,7 @@
  */
 import { encodePayload, type PayloadHeader } from '../vkx/compact';
 import { payloadPings, payloadTimers } from '../vkx/events';
-import { logSummary, type VkxLog } from '../vkx/parse';
+import { logSummary, unfixedFlag, type VkxLog } from '../vkx/parse';
 import { LOG_DIV, LOG_EVENT, LOG_SN, logRaceId } from '../vkx/validate';
 import type { FoundRace } from './detect';
 
@@ -45,6 +45,7 @@ export function logHeader(log: VkxLog, r: FoundRace, boat: LogBoat, src: { sha25
     ...(boat.boatClass ? { boatClass: boat.boatClass } : {}),
     endMs: r.endMs,
     estimatedEnd: r.estimatedEnd,
+    ...unfixedFlag(log),
   };
 }
 
@@ -68,7 +69,6 @@ export async function logPayloadFor(
   const [i0, i1] = windowOf(log, r);
   if (i1 <= i0) return null;
   const p = log.pos;
-  const orient = log.config?.bodyFixed !== false;
   const header = logHeader(log, r, boat, src, p.t[i0], p.t[i1 - 1]);
   const bytes = await encodePayload(header, {
     t: p.t.subarray(i0, i1),
@@ -76,7 +76,9 @@ export async function logPayloadFor(
     lonE7: p.lonE7.subarray(i0, i1),
     sog: p.sog.subarray(i0, i1),
     cog: p.cog.subarray(i0, i1),
-    ...(orient ? { heading: p.heading.subarray(i0, i1), heel: p.heel.subarray(i0, i1), pitch: p.pitch.subarray(i0, i1) } : {}),
+    heading: p.heading.subarray(i0, i1),
+    heel: p.heel.subarray(i0, i1),
+    pitch: p.pitch.subarray(i0, i1),
   });
   return { bytes, n: i1 - i0 };
 }

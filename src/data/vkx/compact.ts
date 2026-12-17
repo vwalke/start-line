@@ -19,7 +19,12 @@
  *   heel   0.1°                                  ±0.05°
  *   pitch  0.1°                                  ±0.05°
  *
- * hdg / heel / pitch are omitted when the log isn't fixed to the boat.
+ * hdg / heel / pitch are written whenever the samples carry them. A log whose
+ * device wasn't marked fixed to the boat (the VKX config row's "Device Fixed
+ * to Body Frame" flag off) keeps them too, with `bodyFixed: false` in the
+ * header so the app can say its heel may be off. The field is absent
+ * otherwise, so older payloads (which dropped those columns instead) and
+ * body-fixed ones read exactly as before.
  */
 
 export const PAYLOAD_MAGIC = 'RVKX';
@@ -84,6 +89,11 @@ export interface PayloadHeader {
   /** The race's end as found in the log (RACE_END, else estimated). */
   endMs?: number;
   estimatedEnd?: boolean;
+  /**
+   * false: the device wasn't marked fixed to the boat (VKX config "Device Fixed to Body Frame" off), so hdg / heel /
+   * pitch may not be the boat's. Written only then; absent means fixed, or a payload from before the flag was kept.
+   */
+  bodyFixed?: false;
 }
 
 /** A decoded payload: the header and the samples, in app units (degrees, knots). */
@@ -290,6 +300,9 @@ export function readHeader(raw: Uint8Array): { header: PayloadHeader; bodyAt: nu
   if (!Number.isFinite(header.t0)) throw new PayloadError('Bad t0');
   return { header, bodyAt: 9 + hl };
 }
+
+/** The payload's device wasn't marked fixed to the boat: its heading, heel and pitch may not be the boat's. */
+export const payloadUnfixed = (h: Pick<PayloadHeader, 'bodyFixed'>): boolean => h.bodyFixed === false;
 
 /** Decode uncompressed payload bytes. Throws PayloadError on any inconsistency. */
 export function decodePayloadRaw(raw: Uint8Array): PayloadTrack {

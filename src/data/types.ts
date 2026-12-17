@@ -156,6 +156,11 @@ export interface BoatLog {
   linePinM: number | null;
   lineBoatM: number | null;
   uploadedAt?: number;
+  /**
+   * The device wasn't marked fixed to the boat (the payload's `bodyFixed: false`), so its heel, trim and heading may
+   * not be the boat's. Absent when it was, and on logs uploaded before the flag was kept (those carry no heel at all).
+   */
+  unfixed?: true;
 }
 
 /**

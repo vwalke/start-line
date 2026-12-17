@@ -16,7 +16,8 @@
 import { START_SOG_POST_MS, START_SOG_PRE_MS } from '../../analysis/types';
 import { bowAheadM, raceClass } from '../classes';
 import type { Boat, BoatLog, LatLon, Line, RaceData, Track } from '../types';
-import { decodePayload, type PayloadTrack } from './compact';
+import { decodePayload, payloadUnfixed, type PayloadTrack } from './compact';
+import { UNFIXED_SHORT, UNFIXED_TIP } from './unfixed';
 import { sameSail } from './match';
 
 export const START_HZ = 5;
@@ -201,6 +202,7 @@ export function mergeUploads(data: RaceData, uploads: UploadInput[]): RaceData {
       linePinM: lineOff.pinM,
       lineBoatM: lineOff.boatM,
       ...(up.uploadedAt ? { uploadedAt: up.uploadedAt } : {}),
+      ...(payloadUnfixed(h) ? { unfixed: true as const } : {}),
     };
     const fullRate = fullRateIn(log, gun);
     if (prev) boats[idx] = { ...prev, track, log: info, fullRate };
@@ -226,7 +228,7 @@ export async function mergeUploadBytes(data: RaceData, ups: { bytes: ArrayBuffer
   return decoded.length ? mergeUploads(data, decoded) : data;
 }
 
-/** The log's caveats as short chip texts (empty when the boat's timer and pinged line agree with the race's). */
+/** The log's caveats as short chip texts (empty when the boat's timer and pinged line agree with the race's, and its Vakaros was fixed to the boat). */
 export function logWarnings(log: BoatLog): { text: string; why: string }[] {
   const out: { text: string; why: string }[] = [];
   if (log.timerDeltaS != null && Math.abs(log.timerDeltaS) > TIMER_WARN_S) {
@@ -247,5 +249,6 @@ export function logWarnings(log: BoatLog): { text: string; why: string }[] {
       });
     }
   }
+  if (log.unfixed) out.push({ text: UNFIXED_SHORT, why: UNFIXED_TIP });
   return out;
 }

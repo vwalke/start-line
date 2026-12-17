@@ -1372,6 +1372,9 @@ h2 .free-tag, h3 .free-tag { font-size: 0.7rem; font-weight: 600; color: var(--g
 .vkx-chips .chip.muted { color: var(--ink-3); font-weight: 500; background: var(--grid); }
 .vkx-k { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink-3); }
 .log-hz { display: inline-block; margin-left: 4px; min-width: 1.05em; padding: 0 3px; border-radius: 3px; background: var(--grid); color: var(--ink-3); font-size: 0.6rem; font-weight: 700; line-height: 1.35; vertical-align: 1px; }
+/* A boat whose Vakaros wasn't set as fixed to the boat (ui/unfixed.ts): a small ⚠ by its name, its heel figures underlined dotted; the caveat on hover. */
+.unfixed-mark { display: inline-block; margin-left: 4px; color: var(--bad); font-size: 0.7rem; font-weight: 400; line-height: 1; vertical-align: 1px; cursor: help; }
+.unfixed-heel { text-decoration: underline dotted var(--bad); text-underline-offset: 2px; cursor: help; }
 .vkx-dialog { max-width: min(440px, calc(100vw - 32px)); padding: 16px 18px; border: 1px solid var(--rule-strong); border-radius: 12px; background: var(--surface); color: var(--ink); }
 .vkx-dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 .vkx-title { margin: 0 0 10px; font-size: 1rem; }
