@@ -91,7 +91,9 @@ export interface VkxPositions {
   sog: Float32Array;
   /** Course over ground, degrees true 0..360. */
   cog: Float32Array;
-  /** From the quaternion (ZYX Euler), degrees: heading true 0..360, heel (+ starboard), trim (+ bow up). NaN when not body-fixed. */
+  /** From the quaternion (ZYX Euler), degrees: heading true 0..360, heel (+ starboard), trim (+ bow up). Kept when the
+   * device isn't marked fixed to the boat (`config.bodyFixed` false): sailors often leave that setting off, so the
+   * readings are kept and flagged (PayloadHeader.bodyFixed) rather than dropped. */
   heading: Float32Array;
   heel: Float32Array;
   pitch: Float32Array;
@@ -109,7 +111,7 @@ export interface VkxLog {
   timers: VkxTimerEvent[];
   pings: VkxLinePing[];
   declination: VkxDeclination[];
-  /** From the 0x08 config row, if present. */
+  /** From the 0x08 config row, if present. `bodyFixed`: the "Device Fixed to Body Frame" flag (bit 0). */
   config: { rateHz: number; bodyFixed: boolean } | null;
   /** Why parsing stopped before the end of the file, if it did. */
   stop: { reason: 'unknown-key' | 'truncated'; offset: number; key: number; message: string } | null;
@@ -248,7 +250,7 @@ export function parseVkx(buf: ArrayBuffer): VkxLog {
   }
   if (!n) throw new VkxError(stop ? `No position rows before: ${stop.message}` : 'The log has no position rows', 'empty');
 
-  const pos = finishPositions(n, t, latE7, lonE7, sog, cog, qw, qx, qy, qz, config?.bodyFixed !== false);
+  const pos = finishPositions(n, t, latE7, lonE7, sog, cog, qw, qx, qy, qz);
   const countsOut: Record<string, number> = {};
   counts.forEach((c, k) => {
     if (c) countsOut[`0x${k.toString(16).padStart(2, '0')}`] = c;
@@ -284,7 +286,6 @@ function finishPositions(
   qx: Float32Array,
   qy: Float32Array,
   qz: Float32Array,
-  orient: boolean,
 ): VkxPositions {
   let order: Uint32Array | null = null;
   for (let k = 1; k < n0; k++) {
@@ -327,10 +328,6 @@ function finishPositions(
     out.sog[k] = sog[j];
     const c = cogRad[j] * DEG;
     out.cog[k] = c < 0 ? c + 360 : c >= 360 ? c - 360 : c;
-    if (!orient) {
-      out.heading[k] = out.heel[k] = out.pitch[k] = NaN;
-      continue;
-    }
     const w = qw[j];
     const x = qx[j];
     const y = qy[j];
@@ -353,6 +350,14 @@ export function nominalRateHz(t: ArrayLike<number>): number {
   d.sort((a, b) => a - b);
   const med = d[d.length >> 1];
   return med > 0 ? Math.round(10_000 / med) / 10 : 0;
+}
+
+/**
+ * `{ bodyFixed: false }` when the log's device wasn't marked fixed to the boat (its heading, heel and pitch are kept,
+ * flagged), else nothing: the field is left out so a body-fixed payload is byte for byte what it always was.
+ */
+export function unfixedFlag(log: Pick<VkxLog, 'config'>): { bodyFixed?: false } {
+  return log.config?.bodyFixed === false ? { bodyFixed: false } : {};
 }
 
 /** Summary for the UI (no arrays). */

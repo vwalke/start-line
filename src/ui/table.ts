@@ -15,6 +15,7 @@ import { boatColor, pickedExcluded } from './charts';
 import { boatLabel, duration, esc, f0, f1, f2, fM, localTime, ordinal, pct, twaLabel } from './format';
 import { capHtml, infoHtml, warnChip, type Chip, type KeyLine } from './info';
 import { windChip } from './startLine';
+import { isUnfixed, unfixedChip, unfixedHeel, unfixedMark } from './unfixed';
 import { gateSides } from '../analysis/coach/gateSides';
 import { gateChip } from './coachLegs';
 
@@ -172,10 +173,10 @@ const countCell = (n: number | null | undefined): string => (n == null ? '—' :
 const TRIM_NOTE = 'leaving out 30 s at each end of the leg (the whole leg if under 90 s)';
 const HEEL_TITLE = 'average leeward heel, time-weighted; excludes maneuvers (± 5 s of each tack or gybe) and 30 s at each end of the leg (the whole leg if under 90 s). Negative = heeled to windward';
 
-/** Mean leeward heel "15.3°". */
-export function heelCell(heelDeg: number | null | undefined): string {
+/** Mean leeward heel "15.3°"; marked (ui/unfixed.ts) for boat `b` when its Vakaros wasn't set as fixed to the boat. */
+export function heelCell(heelDeg: number | null | undefined, b?: Pick<BoatResult, 'log'>): string {
   if (heelDeg == null || !Number.isFinite(heelDeg)) return '—';
-  return `<span class="heel">${f1(heelDeg)}°</span>`;
+  return unfixedHeel(`<span class="heel">${f1(heelDeg)}°</span>`, b);
 }
 
 const SORT_NOTE = 'Tap a heading to sort (↑/↓), again to reverse. ▲ best, ▼ worst.';
@@ -215,11 +216,14 @@ export function startTableKey(a: RaceAnalysis, o: TableOptions = {}): KeyLine & 
   if (noFix) chips.push({ text: `— ${noFix} no Vakaros fix` });
   const hdg = headingChip(a);
   if (hdg) chips.push(hdg);
+  const unfixed = unfixedChip(a);
+  if (unfixed) chips.push(unfixed);
   const notes = a.boats
-    .filter((b) => b.start && (startNotes(b.start).length || b.headingSource === 'cog'))
+    .filter((b) => b.start && (startNotes(b.start).length || b.headingSource === 'cog' || isUnfixed(b)))
     .map((b) => {
       const ns = startNotes(b.start!).map((n) => n.replace(/\.$/, ''));
       if (b.headingSource === 'cog') ns.push('heading and TWA from the GPS course (device heading far off it)');
+      if (isUnfixed(b)) ns.push("heel may be off (its Vakaros wasn't set as fixed to the boat)");
       return `${tag(b)} — ${ns.join('; ')}.`;
     });
   return {
@@ -254,6 +258,8 @@ export function legsTableKey(a?: RaceAnalysis, o: TableOptions = {}): KeyLine {
     const sums = a.boats.flatMap((b) => [b.upwind, b.downwind]).filter((s): s is KindSummary => s != null);
     const hdg = headingChip(a);
     if (hdg) chips.push(hdg);
+    const unfixed = unfixedChip(a);
+    if (unfixed) chips.push(unfixed);
     if (sums.some((s) => !s.complete)) chips.push({ text: 'partial = not every leg timed' });
   }
   return {
@@ -313,7 +319,7 @@ function boatCol(a: RaceAnalysis, key: string, places = true): Col {
         b.labeled
           ? `<span class="${ACT_KEY}">${esc(b.name)}</span>`
           : `<span class="${ACT_KEY}">#${esc(b.sail)}</span>${b.name !== `#${b.sail}` ? ` <span class="bname">${esc(b.name)}</span>` : ''}`
-      }${b.start?.ocs ? ' <span class="flag" title="Flagged OCS by race control">OCS</span>' : ''}`,
+      }${unfixedMark(b)}${b.start?.ocs ? ' <span class="flag" title="Flagged OCS by race control">OCS</span>' : ''}`,
   };
 }
 
@@ -445,7 +451,7 @@ function startColumns(a: RaceAnalysis, places = true): Col[] {
             sort: (b: BoatResult) => b.start?.heelAtGunDeg,
             first: 'desc' as const,
             prec: 0 as const,
-            cell: (b: BoatResult) => (b.start?.heelAtGunDeg != null ? `<span class="heel">${f0(b.start.heelAtGunDeg)}°</span>` : '—'),
+            cell: (b: BoatResult) => (b.start?.heelAtGunDeg != null ? unfixedHeel(`<span class="heel">${f0(b.start.heelAtGunDeg)}°</span>`, b) : '—'),
             cls: 'num muted',
           },
         ]
@@ -514,7 +520,7 @@ function summaryCols(kind: 'upwind' | 'downwind', hasHeel: boolean, places = tru
             sort: (b: BoatResult) => S(b)?.heelDeg,
             first: 'desc' as const,
             prec: 1 as const,
-            cell: val((s) => heelCell(s.heelDeg)),
+            cell: (b: BoatResult) => val((s) => heelCell(s.heelDeg, b))(b),
           },
         ]
       : []),
@@ -624,7 +630,7 @@ function legColumns(a: RaceAnalysis, places = true): Col[] {
         sort: (b) => L(b)?.heelDeg,
         first: 'desc',
         prec: 1 as const,
-        cell: (b) => (L(b) ? heelCell(L(b)!.heelDeg) : '—'),
+        cell: (b) => (L(b) ? heelCell(L(b)!.heelDeg, b) : '—'),
       });
     }
     cols.push(

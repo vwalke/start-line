@@ -20,7 +20,7 @@ import {
   type MatchVerdict,
   type RaceWindow,
 } from './match';
-import { logSummary, type VkxLog } from './parse';
+import { logSummary, unfixedFlag, type VkxLog } from './parse';
 
 /** Timer events and line pings kept from this long before the gun (the line is usually pinged 5–20 min out). */
 export const EVENTS_PRE_GUN_MS = 60 * 60_000;
@@ -115,15 +115,17 @@ export async function payloadFor(
     declinationRad: decl ? decl.rad : null,
     srcSha256: src.sha256,
     srcBytes: src.bytes,
+    ...unfixedFlag(log),
   };
-  const orient = log.config?.bodyFixed !== false;
   const bytes = await encodePayload(header, {
     t: p.t.subarray(i0, i1),
     latE7: p.latE7.subarray(i0, i1),
     lonE7: p.lonE7.subarray(i0, i1),
     sog: p.sog.subarray(i0, i1),
     cog: p.cog.subarray(i0, i1),
-    ...(orient ? { heading: p.heading.subarray(i0, i1), heel: p.heel.subarray(i0, i1), pitch: p.pitch.subarray(i0, i1) } : {}),
+    heading: p.heading.subarray(i0, i1),
+    heel: p.heel.subarray(i0, i1),
+    pitch: p.pitch.subarray(i0, i1),
   });
   return { bytes, header, n: i1 - i0 };
 }

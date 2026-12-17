@@ -75,6 +75,7 @@ function commonHeaderProblems(h: PayloadTrack['header'], out: string[]): void {
   if (typeof h.srcSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(h.srcSha256)) out.push('bad source hash');
   if (!Number.isFinite(h.srcBytes) || h.srcBytes < 0) out.push('bad source size');
   if (!(h.rateHz > 0 && h.rateHz <= MAX_RATE_HZ)) out.push('bad logging rate');
+  if (h.bodyFixed !== undefined && h.bodyFixed !== false) out.push('bad body-fixed flag');
 }
 
 /** The placeholder ids of a boat-log upload without the feed (PayloadHeader.kind 'log'). */

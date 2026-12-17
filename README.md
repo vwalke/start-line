@@ -1388,7 +1388,9 @@ The flow, in a Web Worker (`src/vkxWorker.ts`):
 
 1. **Parse** (`src/data/vkx/parse.ts`): one DataView pass into typed arrays.
    It reads position rows (0x02, with heading, heel and trim from the
-   body-fixed quaternion, which match the feed's heading, roll and pitch),
+   body-fixed quaternion, which match the feed's heading, roll and pitch;
+   a log whose Vakaros wasn't set as fixed to the boat keeps them too, flagged,
+   see below),
    declination (0x03), timer events (0x04) and line pings (0x05). Every
    other known row is skipped by length. An unknown key (a row type newer
    firmware writes, or a bad byte) skips ahead to the next page end from
@@ -1434,7 +1436,15 @@ counts, span, timer events and line pings from 1 h before the gun
 second all day, so a ping is kept only when its end moved 3 m, every 5 min,
 and as the latest of each end at the gun; at most 400 pings and 100 timer
 events, nearest the gun),
-declination, and the source file's SHA-256. USA 833 on Fri Sep 11 2026:
+declination, the source file's SHA-256, and `bodyFixed: false` when the
+log's config row has "Device Fixed to Body Frame" off. Sailors often leave
+that setting off, so the heading, heel and trim are uploaded anyway and the
+flag rides along (written only then, so other payloads are unchanged; logs
+uploaded before it was kept have no heel and no flag). The boat's log
+carries it (`BoatLog.unfixed`) and the app puts a small ⚠ by the boat's name
+in the boat list and tables, marks its heel figures, adds "heel may be off"
+to the map tip, and a ⚠ chip under the tables and the heel / trim chart;
+the hover says its heel, trim and heading may not be accurate. USA 833 on Fri Sep 11 2026:
 R7 ≈ 410–465 KiB (67–76k samples), R8 327 KiB. One level is stored, not
 a decimated copy: a race is a single ~0.4 MB immutable, cached fetch.
 

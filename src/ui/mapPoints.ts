@@ -7,6 +7,7 @@
 import { vecBearing } from '../analysis/geo';
 import { PRE_LEG, type RaceAnalysis } from '../analysis/types';
 import { boatLabel, degLabel, duration, esc, f1, localTime } from './format';
+import { isUnfixed } from './unfixed';
 import { filledRanges, type BoatAt, type MapPiece, type SrcTrack } from './mapPieces';
 import { nearestSample, sogIndex, type IndexedTrack, type SogIndex } from './sog';
 
@@ -206,6 +207,8 @@ export function mapTipLines(a: Pick<RaceAnalysis, 'boats' | 'legs' | 'meta'>, p:
   const legLine = opts.legLine ?? ((l: number) => legName(a, l));
   const leg = (l: number): string => (l === PRE_LEG ? PRE_START : legLine(l));
   const who = (id: string): string => boatLabel(a.boats.find((b) => b.id === id), id);
+  // A boat whose Vakaros wasn't set as fixed to the boat (ui/unfixed.ts): its heel with the caveat.
+  const heelLine = (heel: string, id: string): string => (isUnfixed(a.boats.find((b) => b.id === id)) ? `${heel} (may be off)` : heel);
   const motion = (sog: number, cog: number): string => `SOG ${f1(sog)} kn${Number.isFinite(cog) ? ` · COG ${degLabel(cog)}` : ''}`;
   if (pick.kind === 'dot') {
     const d = p.dots[pick.d];
@@ -213,7 +216,7 @@ export function mapTipLines(a: Pick<RaceAnalysis, 'boats' | 'legs' | 'meta'>, p:
     const value = opts.valueLine?.(d);
     if (value) lines.push(value);
     const heel = heelLabel(d.roll);
-    if (heel) lines.push(heel);
+    if (heel) lines.push(heelLine(heel, d.id));
     lines.push(leg(d.leg));
     const place = d.leg === PRE_LEG ? null : opts.placeAt?.(d.id, d.t);
     if (place) lines.push(`Place ${place.place} of ${place.of}`);
@@ -233,7 +236,7 @@ export function mapTipLines(a: Pick<RaceAnalysis, 'boats' | 'legs' | 'meta'>, p:
   const value = opts.valueLine?.({ id, t, leg: pieceLeg, x: seg.x[j], y: seg.y[j], sog: seg.sog[j], cog });
   if (value) lines.push(value);
   const heel = heelLabel(seg.roll?.[j]);
-  if (heel) lines.push(heel);
+  if (heel) lines.push(heelLine(heel, id));
   lines.push(leg(pieceLeg));
   const place = pieceLeg === PRE_LEG ? null : opts.placeAt?.(id, t);
   if (place) lines.push(`Place ${place.place} of ${place.of}`);

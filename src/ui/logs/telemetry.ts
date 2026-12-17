@@ -8,7 +8,8 @@ import { TELE_METRICS, type TeleMetric, type TeleSeries } from '../../analysis/l
 import type { RaceAnalysis } from '../../analysis/types';
 import { boatColor } from '../charts';
 import { boatLabel, esc } from '../format';
-import type { KeyLine } from '../info';
+import type { Chip, KeyLine } from '../info';
+import { unfixedChip } from '../unfixed';
 
 const labelOf = (a: RaceAnalysis, id: string): string => boatLabel(a.boats.find((b) => b.id === id), id);
 
@@ -183,7 +184,10 @@ export function teleKey(a: RaceAnalysis, metric: TeleMetric, s: Pick<TeleSeries,
   const one = s.boats.length === 1 ? s.boats[0] : (s.boats.find((b) => b.id === highlight) ?? null);
   const tacks = one ? one.turns.filter((m) => m.kind === 'tack').length : 0;
   const gybes = one ? one.turns.filter((m) => m.kind === 'gybe').length : 0;
-  const chips = one ? [{ text: `${labelOf(a, one.id)}: ${tacks} ${tacks === 1 ? 'tack' : 'tacks'} · ${gybes} ${gybes === 1 ? 'gybe' : 'gybes'}` }] : [];
+  const chips: Chip[] = one ? [{ text: `${labelOf(a, one.id)}: ${tacks} ${tacks === 1 ? 'tack' : 'tacks'} · ${gybes} ${gybes === 1 ? 'gybe' : 'gybes'}` }] : [];
+  // Heel and trim straight from a Vakaros that wasn't set as fixed to the boat: the ⚠ chip names it.
+  const unfixed = metric === 'heel' || metric === 'trim' ? unfixedChip({ boats: a.boats.filter((b) => s.boats.some((x) => x.id === b.id)) }) : null;
+  if (unfixed) chips.push(unfixed);
   const what: Record<TeleMetric, string> = {
     sog: 'Speed over ground from the log, a 10 s mean.',
     vmg: 'VMG: speed made good up the wind before the start and on beats, down it on runs, toward the next mark on a reach; against the estimated wind.',

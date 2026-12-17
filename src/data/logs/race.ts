@@ -12,7 +12,7 @@
  */
 import { bowAheadM, classDims } from '../classes';
 import type { Boat, BoatLog, LatLon, Line, RaceData } from '../types';
-import type { PayloadTrack } from '../vkx/compact';
+import { payloadUnfixed, type PayloadTrack } from '../vkx/compact';
 import { RACE_HZ, START_HZ, fullRateIn, mergeTrack, timerDeltaS } from '../vkx/merge';
 import { boatLabel } from './boat';
 import { metresBetween, median } from './geo';
@@ -164,6 +164,7 @@ export function logRaceData(race: { gunMs: number; label: string; fleet: string 
       timerDeltaS: timerDeltaS(tr, gun),
       linePinM: null,
       lineBoatM: null,
+      ...(payloadUnfixed(tr.header) ? { unfixed: true as const } : {}),
     };
     const dims = classDims(b.boatClass ?? boatClass);
     // The boat's name only, never an owner's or crew's.
